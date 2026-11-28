@@ -47,6 +47,7 @@ import com.example.medtrack.ui.screens.profile.EditCaregiverProfileScreen
 import com.example.medtrack.ui.screens.patients.CaregiverPatientsScreen
 import com.example.medtrack.ui.screens.shared.CaregiverSharedScreen
 import com.example.medtrack.ui.screens.shared.PatientSharedScreen
+import com.example.medtrack.ui.screens.notifications.NotificationScreen
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -346,6 +347,12 @@ private fun MedTrackGraph(
                         navController.navigate(NavRoute.PatientDetail.createRoute(patientId))
                     },
 
+                    onNotificationClick = {
+                        navController.navigate(NavRoute.Notifications.route) {
+                            launchSingleTop = true
+                        }
+                    },
+
                     state = patientListState
                 )
             }
@@ -425,6 +432,12 @@ private fun MedTrackGraph(
                 )
             }
 
+            composable(NavRoute.Notifications.route) {
+                NotificationScreen(
+                    onBackClick = { navController.popBackStack() }
+                )
+            }
+
             // ROUTE ADD SCHEDULE
             composable(
                 route = NavRoute.AddSchedule.route,
@@ -496,7 +509,12 @@ private fun MedTrackGraph(
                     onAcceptConnectionRequest = sharedViewModel::acceptConnectionRequest,
                     onDeclineConnectionRequest = sharedViewModel::declineConnectionRequest,
                     onSharePatient = sharedViewModel::sharePatient,
-                    onItemSelected = onCaregiverTab
+                    onItemSelected = onCaregiverTab,
+                    onNotificationClick = {
+                        navController.navigate(NavRoute.Notifications.route) {
+                            launchSingleTop = true
+                        }
+                    }
                 )
             }
 
@@ -600,6 +618,11 @@ private fun MedTrackGraph(
 
             composable(NavRoute.PatientShared.route) {
                 PatientSharedScreen(onItemSelected = onPatientTab)
+//                onNotificationClick = {
+//                    navController.navigate(NavRoute.Notifications.route) {
+//                        launchSingleTop = true
+//                    }
+//                }
             }
 
             composable(NavRoute.PatientHome.route) {

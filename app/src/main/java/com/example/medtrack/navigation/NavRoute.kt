@@ -35,4 +35,5 @@ sealed class NavRoute(val route: String) {
     object EditCaregiverProfile : NavRoute("edit_caregiver_profile")
     object PatientProfile : NavRoute("patient_profile")
     object AddPatient : NavRoute("add_patient")
+    object Notifications : NavRoute("notifications")
 }
