@@ -91,7 +91,7 @@ private val dosageForms = listOf("Tablet", "Capsule", "Syrup", "Powder", "Inject
 @Composable
 fun AddScheduleScreen(
     onBackClick: () -> Unit = {},
-    onSaveSchedule: () -> Unit = {},
+    onSaveSchedule: (PatientScheduleItem) -> Unit = {},
 ) {
 
     var medicineName by rememberSaveable { mutableStateOf("") }
@@ -101,6 +101,10 @@ fun AddScheduleScreen(
 
     var selectedDays by rememberSaveable { mutableStateOf(setOf<Int>()) }
     var isAllDay by rememberSaveable { mutableStateOf(false) }
+
+    val intakeTimings = listOf("Before Meals", "After Meals")
+    var selectedIntakeTiming by rememberSaveable { mutableStateOf("") }
+    var expandedIntakeMenu by remember { mutableStateOf(false) }
 
     var frequency by rememberSaveable { mutableStateOf("1") }
     val frequencyCount = frequency.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -271,25 +275,104 @@ fun AddScheduleScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            // Frequency
-            FormLabel("Frequency (Times a day)")
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StepperButton(text = "−", enabled = frequencyCount > 1, onClick = { updateFrequency(frequencyCount - 1) })
-                BasicTextField(
-                    value = frequency,
-                    onValueChange = { input ->
-                        if (input.isEmpty() || (input.all { it.isDigit() } && input.length <= 2)) {
-                            frequency = input
-                            input.toIntOrNull()?.let { updateFrequency(it) }
+            // Intake Timing & Frequency
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                // Kolom Kiri: Intake Timing
+                Column(modifier = Modifier.weight(1f)) {
+                    FormLabel("Intake Timing")
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .border(1.dp, MedTrackPrimary, RoundedCornerShape(12.dp))
+                            .clickable { expandedIntakeMenu = true }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = selectedIntakeTiming.ifEmpty { "Select Time" },
+                                color = if (selectedIntakeTiming.isEmpty()) MedtrackPlaceholder else MedTrackTertiary,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ArrowDropDown,
+                                contentDescription = "Select Intake Timing",
+                                tint = MedTrackPrimary,
+                                modifier = Modifier.rotate(if (expandedIntakeMenu) 180f else 0f)
+                            )
                         }
-                    },
-                    modifier = Modifier.width(32.dp),
-                    textStyle = TextStyle(fontSize = 16.sp, color = MedTrackTertiary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-                StepperButton(text = "+", enabled = frequencyCount < 12, filled = true, onClick = { updateFrequency(frequencyCount + 1) })
+
+                        DropdownMenu(
+                            expanded = expandedIntakeMenu,
+                            onDismissRequest = { expandedIntakeMenu = false },
+                            modifier = Modifier.background(MedTrackBackground)
+                        ) {
+                            intakeTimings.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option, fontSize = 14.sp, color = MedTrackOnBackground) },
+                                    onClick = {
+                                        selectedIntakeTiming = option
+                                        expandedIntakeMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Kolom Kanan: Frequency
+                Column(modifier = Modifier.weight(1f)) {
+                    FormLabel("Frequency (per day)")
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        StepperButton(
+                            text = "−",
+                            enabled = frequencyCount > 1,
+                            onClick = { updateFrequency(frequencyCount - 1) }
+                        )
+                        BasicTextField(
+                            value = frequency,
+                            onValueChange = { input ->
+                                if (input.isEmpty() || (input.all { it.isDigit() } && input.length <= 2)) {
+                                    frequency = input
+                                    input.toIntOrNull()?.let { updateFrequency(it) }
+                                }
+                            },
+                            modifier = Modifier.width(32.dp),
+                            textStyle = TextStyle(
+                                fontSize = 16.sp,
+                                color = MedTrackTertiary,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true
+                        )
+                        StepperButton(
+                            text = "+",
+                            enabled = frequencyCount < 12,
+                            filled = true,
+                            onClick = { updateFrequency(frequencyCount + 1) }
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(24.dp))
@@ -327,6 +410,7 @@ fun AddScheduleScreen(
                         if (dosage.isNotBlank()) append(" $dosage")
                         if (selectedDays.isNotEmpty()) append(" - $previewDays")
                         append(" | $previewTimes")
+                        if (selectedIntakeTiming.isNotBlank()) append(" • $selectedIntakeTiming")
                     },
                     color = MedTrackTertiary,
                     fontSize = 13.sp,
@@ -338,8 +422,23 @@ fun AddScheduleScreen(
 
             // Save Button
             Button(
-                onClick = onSaveSchedule,
-                enabled = medicineName.isNotBlank() && dosage.isNotBlank() && selectedDosageForm.isNotBlank() && selectedDays.isNotEmpty(),
+                onClick = {
+                    onSaveSchedule(
+                        PatientScheduleItem(
+                            medicineName = medicineName.trim(),
+                            dosage = dosage.trim(),
+                            dosageForm = selectedDosageForm,
+                            intakeTiming = selectedIntakeTiming,
+                            selectedDays = selectedDays,
+                            reminderTimes = reminderTimes.take(frequencyCount)
+                        )
+                    )
+                },
+                enabled = medicineName.isNotBlank() &&
+                        dosage.isNotBlank() &&
+                        selectedDosageForm.isNotBlank() &&
+                        selectedDays.isNotEmpty() &&
+                        selectedIntakeTiming.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(44.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
