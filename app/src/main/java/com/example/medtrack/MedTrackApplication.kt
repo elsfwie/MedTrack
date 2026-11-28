@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import android.provider.Settings
 import com.example.medtrack.repository.LocalPatientRepository
 import com.example.medtrack.repository.PatientRepository
+import com.example.medtrack.repository.SharingRepository
 import com.example.medtrack.repository.local.DatabaseMigrations
 import android.util.Log
 import com.example.medtrack.repository.DummyDataInitializer
@@ -66,6 +67,10 @@ class MedTrackApplication : Application() {
             database = database,
             currentUser = authRepository.currentUser
         )
+    }
+
+    val sharingRepository: SharingRepository by lazy {
+        com.example.medtrack.repository.FakeSharingRepository()
     }
 
     val patientDeviceId: String by lazy {

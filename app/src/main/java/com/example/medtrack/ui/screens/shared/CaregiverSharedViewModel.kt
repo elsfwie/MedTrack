@@ -1,6 +1,7 @@
 package com.example.medtrack.ui.screens.shared
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.medtrack.model.sharing.ConnectionLists
 import com.example.medtrack.repository.SharingRepository
@@ -173,5 +174,25 @@ class CaregiverSharedViewModel(
         val patients = async { repository.getAccessiblePatients() }
 
         connections.await() to patients.await()
+    }
+
+    class Factory(
+        private val repository: SharingRepository
+    ) : ViewModelProvider.Factory {
+
+        override fun <T : ViewModel> create(
+            modelClass: Class<T>
+        ): T {
+            require(
+                modelClass.isAssignableFrom(
+                    CaregiverSharedViewModel::class.java
+                )
+            )
+
+            @Suppress("UNCHECKED_CAST")
+            return CaregiverSharedViewModel(
+                repository = repository
+            ) as T
+        }
     }
 }

@@ -50,6 +50,7 @@ class LocalPatientRepository(
 
     override suspend fun addPatient(
         name: String,
+        emergencyContactName: String?,
         age: Int,
         emergencyContact: String?,
         gender: String,
@@ -92,13 +93,12 @@ class LocalPatientRepository(
             patientDao.insertPatient(entity)
         }
 
-        return entity.toPatient()
+        return entity.toPatient(emergencyContactName)
     }
-
-
 
     override suspend fun updatePatient(
         patientId: String,
+        emergencyContactName: String?,
         name: String,
         age: Int,
         emergencyContact: String?,
@@ -178,8 +178,7 @@ class LocalPatientRepository(
         return contact?.trim()?.takeIf { it.isNotEmpty() }
     }
 
-
-    private fun PatientEntity.toPatient(): Patient {
+    private fun PatientEntity.toPatient(emergencyContactName: String? = null): Patient {
         return Patient(
             id = id,
             createdBy = createdBy,
@@ -187,7 +186,8 @@ class LocalPatientRepository(
             age = age,
             emergencyContact = emergencyContact,
             gender = gender,
-            medicalNotes = medicalNotes
+            medicalNotes = medicalNotes,
+            emergencyContactName = emergencyContactName
         )
     }
 }

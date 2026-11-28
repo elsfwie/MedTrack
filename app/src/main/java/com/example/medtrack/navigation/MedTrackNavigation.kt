@@ -133,6 +133,9 @@ private fun MedTrackGraph(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    var patientSchedules by remember {
+        mutableStateOf<Map<String, List<com.example.medtrack.ui.screens.patients.PatientScheduleItem>>>(emptyMap())
+    }
 
     val caregiverRoutes = listOf(
         NavRoute.CaregiverHome.route,
@@ -306,9 +309,13 @@ private fun MedTrackGraph(
             composable(NavRoute.Patient.route) {
                 val patientListModel: PatientListViewModel = viewModel(
                     key = "patient-list-${user.id}",
-                    factory = remember(application.patientRepository) {
+                    factory = remember(
+                        application.patientRepository,
+                        application.sharingRepository
+                    ) {
                         PatientListViewModel.Factory(
-                            application.patientRepository
+                            repository = application.patientRepository,
+                            sharingRepository = application.sharingRepository
                         )
                     }
                 )
@@ -395,6 +402,7 @@ private fun MedTrackGraph(
                 arguments = listOf(navArgument("patientId") { type = NavType.StringType })
             ) { backStackEntry ->
                 val patientId = backStackEntry.arguments?.getString("patientId")
+                val currentPatientId = patientId ?: ""
 
                 // Data dummy (Nanti diambil dari ViewModel berdasarkan patientId)
                 PatientDetailsScreen(
@@ -406,14 +414,13 @@ private fun MedTrackGraph(
                         emergencyContactNumber = "0812-3451-6382",
                         medicalNotes = "has a seafood allergy—specifically to shrimp—and I cannot take any medication that contains amoxicillin. Also allergic to peanuts and dust."
                     ),
+                    schedules = patientSchedules[currentPatientId].orEmpty(),
                     onBackClick = { navController.popBackStack() },
                     onEditProfileClick = {
-                        navController.navigate(NavRoute.EditPatientProfile.createRoute(patientId ?: ""))
+                        navController.navigate(NavRoute.EditPatientProfile.createRoute(currentPatientId))
                     },
                     onAddScheduleClick = {
-                        navController.navigate(
-                            NavRoute.AddSchedule.createRoute(patientId ?: "")
-                        )
+                        navController.navigate(NavRoute.AddSchedule.createRoute(currentPatientId))
                     }
                 )
             }
@@ -430,14 +437,15 @@ private fun MedTrackGraph(
 
                 // Mengambil ID pasien dari navigation argument.
                 val patientId = backStackEntry.arguments?.getString("patientId")
+                val currentPatientId = patientId ?: ""
 
                 AddScheduleScreen(
                     onBackClick = {
                         navController.popBackStack()
                     },
-                    onSaveSchedule = {
-                        // TODO: Simpan jadwal berdasarkan patientId.
-                        // Untuk sementara, kembali ke Patient Details.
+                    onSaveSchedule = { newSchedule ->
+                        val existing = patientSchedules[currentPatientId].orEmpty()
+                        patientSchedules = patientSchedules + (currentPatientId to (existing + newSchedule))
                         navController.popBackStack()
                     }
                 )
@@ -470,7 +478,26 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.CaregiverShared.route) {
-                CaregiverSharedScreen(onItemSelected = onCaregiverTab)
+                val sharedViewModel: com.example.medtrack.ui.screens.shared.CaregiverSharedViewModel = viewModel(
+                    factory = remember(application.sharingRepository) {
+                        com.example.medtrack.ui.screens.shared.CaregiverSharedViewModel.Factory(
+                            application.sharingRepository
+                        )
+                    }
+                )
+                val sharedUiState by sharedViewModel.uiState.collectAsStateWithLifecycle()
+
+                CaregiverSharedScreen(
+                    uiState = sharedUiState,
+                    onSearchQueryChanged = sharedViewModel::onSearchQueryChanged,
+                    onTabSelected = sharedViewModel::onTabSelected,
+                    onRefresh = sharedViewModel::refresh,
+                    onSendConnectionRequest = sharedViewModel::sendConnectionRequest,
+                    onAcceptConnectionRequest = sharedViewModel::acceptConnectionRequest,
+                    onDeclineConnectionRequest = sharedViewModel::declineConnectionRequest,
+                    onSharePatient = sharedViewModel::sharePatient,
+                    onItemSelected = onCaregiverTab
+                )
             }
 
             composable(NavRoute.CaregiverHome.route) {
