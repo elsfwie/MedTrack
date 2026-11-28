@@ -3,6 +3,7 @@ package com.example.medtrack.ui.screens.patients
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,19 +69,28 @@ data class PatientDetailsData(
     val medicalNotes: String
 )
 
+data class PatientScheduleItem(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val medicineName: String,
+    val dosage: String,
+    val dosageForm: String,
+    val intakeTiming: String,
+    val selectedDays: Set<Int>,
+    val reminderTimes: List<String>
+)
+
 @Composable
 fun PatientDetailsScreen(
     patient: PatientDetailsData,
+    schedules: List<PatientScheduleItem> = emptyList(),
     onBackClick: () -> Unit = {},
     onEditProfileClick: () -> Unit = {},
     onShareCodeClick: () -> Unit = {},
-    onAddScheduleClick: () -> Unit = {}
+    onAddScheduleClick: () -> Unit = {},
+    onScheduleClick: (PatientScheduleItem) -> Unit = {}
 ) {
-
     var showShareDialog by rememberSaveable { mutableStateOf(false) }
-
-    // set false untuk simulasi belum ada jadwal
-    val hasSchedule = false
+    val hasSchedule = schedules.isNotEmpty()
 
     Scaffold(
         topBar = {
@@ -232,7 +242,6 @@ fun PatientDetailsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 if (hasSchedule) {
-                    // tampilan saat sudah ada jadwal
                     Text(
                         text = "Tap a schedule below to edit.",
                         fontSize = 14.sp,
@@ -240,8 +249,50 @@ fun PatientDetailsScreen(
                         modifier = Modifier.padding(start = 48.dp)
                     )
 
-                    // list jadwal (set fillMaxWidth)
+                    Spacer(modifier = Modifier.height(14.dp))
 
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        schedules.forEach { item ->
+                            ScheduleItemCard(
+                                schedule = item,
+                                onClick = { onScheduleClick(item) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Button(
+                            onClick = onAddScheduleClick,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = primaryColor,
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            modifier = Modifier.height(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add",
+                                modifier = Modifier.size(16.dp),
+                                tint = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Add Schedule",
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
                 } else {
                     // tampilan jadwal kosong (empty state)
                     Column(
@@ -400,6 +451,81 @@ private fun ExpandableInfoSection(iconResId: Int, title: String, content: String
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.animateContentSize()
             )
+        }
+    }
+}
+
+@Composable
+private fun ScheduleItemCard(
+    schedule: PatientScheduleItem,
+    onClick: () -> Unit
+) {
+    val weekLetters = listOf("M", "T", "W", "T", "F", "S", "S")
+    val formattedTimes = schedule.reminderTimes.joinToString(", ") { it.replace(":", ".") }
+    val subtitle = buildString {
+        append(formattedTimes)
+        if (schedule.intakeTiming.isNotBlank()) {
+            append(" · ${schedule.intakeTiming}")
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White)
+            .border(1.dp, primaryColor, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "${schedule.medicineName} · ${schedule.dosage}",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = tertiaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = grayTextColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            weekLetters.forEachIndexed { index, letter ->
+                val isSelected = index in schedule.selectedDays
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .size(3.dp)
+                                .background(tertiaryColor, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.height(1.dp))
+                    } else {
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+                    Text(
+                        text = letter,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSelected) tertiaryColor else grayTextColor
+                    )
+                }
+            }
         }
     }
 }
