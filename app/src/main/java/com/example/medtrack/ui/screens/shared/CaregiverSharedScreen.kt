@@ -53,7 +53,6 @@ fun CaregiverSharedScreen(
     onNotificationClick: () -> Unit = {},
     previewMode: Boolean = false
 ) {
-    var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableStateOf(SharingTab.CAREGIVER) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
 
@@ -112,7 +111,7 @@ fun CaregiverSharedScreen(
                     IconButton(
                         onClick = {
                             isSearchActive = false
-                            searchQuery = ""
+                            onSearchQueryChanged("")
                             focusManager.clearFocus()
                         },
                         modifier = Modifier.size(40.dp)
@@ -128,12 +127,12 @@ fun CaregiverSharedScreen(
                 val interactionSource = remember { MutableInteractionSource() }
                 val isFocused by interactionSource.collectIsFocusedAsState()
 
-                LaunchedEffect(isFocused, searchQuery, previewMode) {
+                LaunchedEffect(isFocused, uiState.searchQuery, previewMode) {
                     if (previewMode) return@LaunchedEffect
                     if (isFocused) {
                         if (!isSearchActive) isSearchActive = true
                     } else {
-                        if (searchQuery.isEmpty() && isSearchActive) isSearchActive = false
+                        if (uiState.searchQuery.isEmpty() && isSearchActive) isSearchActive = false
                     }
                 }
 
@@ -153,7 +152,7 @@ fun CaregiverSharedScreen(
                     cursorBrush = SolidColor(tertiaryColor),
                     decorationBox = { innerTextField ->
                         OutlinedTextFieldDefaults.DecorationBox(
-                            value = searchQuery,
+                            value = uiState.searchQuery,
                             innerTextField = innerTextField,
                             enabled = true,
                             singleLine = true,
@@ -247,7 +246,7 @@ fun CaregiverSharedScreen(
                         label = "SharingEmptyStateAnimation"
                     ) { activeSearch ->
                         val (title, description) = when {
-                            activeSearch && searchQuery.isNotBlank() ->
+                            activeSearch && uiState.searchQuery.isNotBlank() ->
                                 "No Results Found" to "No accounts match your search."
                             activeSearch ->
                                 "Search Accounts" to "Type a name to find connections or caregivers."
