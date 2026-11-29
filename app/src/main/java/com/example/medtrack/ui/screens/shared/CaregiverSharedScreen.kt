@@ -13,16 +13,20 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -31,14 +35,25 @@ import com.example.medtrack.R
 import com.example.medtrack.ui.components.CaregiverBottomNavigationBar
 import com.example.medtrack.ui.components.Header
 import com.example.medtrack.ui.theme.MedTrackTheme
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaregiverSharedScreen(
+    uiState: SharingUiState,
+    onSearchQueryChanged: (String) -> Unit,
+    onTabSelected: (SharingTab) -> Unit,
+    onRefresh: () -> Unit,
+    onSendConnectionRequest: (String) -> Unit,
+    onAcceptConnectionRequest: (String) -> Unit,
+    onDeclineConnectionRequest: (String) -> Unit,
+    onSharePatient: (String, String) -> Unit,
     onItemSelected: (Int) -> Unit,
     onNotificationClick: () -> Unit = {},
+    onDisconnect: (String) -> Unit,
     previewMode: Boolean = false
 ) {
-    var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableStateOf(SharingTab.CAREGIVER) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
 
@@ -63,7 +78,7 @@ fun CaregiverSharedScreen(
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
-                // BottomNavBar.kt -> CaregiverBottomNavigationBar
+
                 CaregiverBottomNavigationBar(
                     selectedIndex = 2,
                     onItemSelected = onItemSelected
@@ -97,7 +112,7 @@ fun CaregiverSharedScreen(
                     IconButton(
                         onClick = {
                             isSearchActive = false
-                            searchQuery = ""
+                            onSearchQueryChanged("")
                             focusManager.clearFocus()
                         },
                         modifier = Modifier.size(40.dp)
@@ -113,44 +128,68 @@ fun CaregiverSharedScreen(
                 val interactionSource = remember { MutableInteractionSource() }
                 val isFocused by interactionSource.collectIsFocusedAsState()
 
-                LaunchedEffect(isFocused, searchQuery, previewMode) {
+                LaunchedEffect(isFocused, uiState.searchQuery, previewMode) {
                     if (previewMode) return@LaunchedEffect
                     if (isFocused) {
                         if (!isSearchActive) isSearchActive = true
                     } else {
-                        if (searchQuery.isEmpty() && isSearchActive) isSearchActive = false
+                        if (uiState.searchQuery.isEmpty() && isSearchActive) isSearchActive = false
                     }
                 }
 
                 // search bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    interactionSource = interactionSource,
+                BasicTextField(
+                    value = uiState.searchQuery,
+                    onValueChange = onSearchQueryChanged,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    placeholder = {
-                        Text("Search", fontSize = 16.sp, color = primaryColor)
-                    },
-                    leadingIcon = {
-                        Image(
-                            painter = painterResource(id = R.drawable.search),
-                            contentDescription = "Search",
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
+                        .height(40.dp),
+                    interactionSource = interactionSource,
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = searchBackground,
-                        unfocusedContainerColor = searchBackground,
-                        focusedBorderColor = searchBorder,
-                        unfocusedBorderColor = searchBorder,
-                        cursorColor = tertiaryColor,
-                        focusedTextColor = tertiaryColor,
-                        unfocusedTextColor = tertiaryColor
-                    )
+                    textStyle = TextStyle(
+                        color = tertiaryColor,
+                        fontSize = 12.sp
+                    ),
+                    cursorBrush = SolidColor(tertiaryColor),
+                    decorationBox = { innerTextField ->
+                        OutlinedTextFieldDefaults.DecorationBox(
+                            value = uiState.searchQuery,
+                            innerTextField = innerTextField,
+                            enabled = true,
+                            singleLine = true,
+                            visualTransformation = VisualTransformation.None,
+                            interactionSource = interactionSource,
+                            placeholder = {
+                                Text(
+                                    text = "Search",
+                                    fontSize = 14.sp,
+                                    color = primaryColor
+                                )
+                            },
+                            leadingIcon = {
+                                Image(
+                                    painter = painterResource(id = R.drawable.search),
+                                    contentDescription = "Search",
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            container = {
+                                OutlinedTextFieldDefaults.Container(
+                                    enabled = true,
+                                    isError = false,
+                                    interactionSource = interactionSource,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = searchBackground,
+                                        unfocusedContainerColor = searchBackground,
+                                        focusedBorderColor = searchBorder,
+                                        unfocusedBorderColor = searchBorder
+                                    ),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                            }
+                        )
+                    }
                 )
 
                 AnimatedVisibility(
@@ -166,7 +205,7 @@ fun CaregiverSharedScreen(
                         Image(
                             painter = painterResource(id = R.drawable.bell),
                             contentDescription = "Notifications",
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(26.dp),
                             contentScale = ContentScale.Fit
                         )
                     }
@@ -182,8 +221,8 @@ fun CaregiverSharedScreen(
                 Column {
                     Spacer(modifier = Modifier.height(20.dp))
                     SharingTabRow(
-                        selectedTab = selectedTab,
-                        onTabSelected = { selectedTab = it },
+                        selectedTab = uiState.selectedTab,
+                        onTabSelected = onTabSelected,
                         activeColor = tertiaryColor,
                         inactiveColor = primaryColor,
                         indicatorColor = tertiaryColor,
@@ -208,7 +247,7 @@ fun CaregiverSharedScreen(
                         label = "SharingEmptyStateAnimation"
                     ) { activeSearch ->
                         val (title, description) = when {
-                            activeSearch && searchQuery.isNotBlank() ->
+                            activeSearch && uiState.searchQuery.isNotBlank() ->
                                 "No Results Found" to "No accounts match your search."
                             activeSearch ->
                                 "Search Accounts" to "Type a name to find connections or caregivers."
@@ -293,9 +332,17 @@ private fun SharingTabRow(
 fun PreviewCaregiverShared() {
     MedTrackTheme {
         CaregiverSharedScreen(
+            uiState = SharingUiState(),
+            onSearchQueryChanged = {},
+            onTabSelected = {},
+            onRefresh = {},
+            onSendConnectionRequest = {},
+            onAcceptConnectionRequest = {},
+            onDeclineConnectionRequest = {},
+            onSharePatient = { _, _ -> },
             onItemSelected = {},
             onNotificationClick = {},
-//            previewMode = true
+            onDisconnect = {},
             previewMode = false
         )
     }
