@@ -8,25 +8,42 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.medtrack.MedTrackApplication
 import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.LastVisitedPage
 import com.example.medtrack.model.UserRole
+import com.example.medtrack.reminder.platform.NotificationPermissionModal
+import com.example.medtrack.reminder.platform.areNotificationsEnabled
+import com.example.medtrack.reminder.platform.openAppNotificationSettings
 import com.example.medtrack.repository.AuthRepository
+import com.example.medtrack.ui.app.AppUiState
+import com.example.medtrack.ui.app.AppViewModel
+import com.example.medtrack.ui.app.AppViewModelFactory
+import com.example.medtrack.ui.components.DashboardLeaveHandler
+import com.example.medtrack.ui.components.LogoutConfirmDialog
+import com.example.medtrack.ui.components.SharePatientModal
 import com.example.medtrack.ui.screens.auth.CaregiverLoginScreen
 import com.example.medtrack.ui.screens.auth.CaregiverRegisterScreen
 import com.example.medtrack.ui.screens.auth.LoginViewModel
@@ -39,42 +56,26 @@ import com.example.medtrack.ui.screens.auth.RegisterViewModelFactory
 import com.example.medtrack.ui.screens.auth.SelectRoleScreen
 import com.example.medtrack.ui.screens.auth.SessionViewModel
 import com.example.medtrack.ui.screens.auth.SessionViewModelFactory
-import com.example.medtrack.ui.screens.profile.PatientProfileScreen
-import com.example.medtrack.ui.screens.splash.SplashScreen
 import com.example.medtrack.ui.screens.home.DashboardRoute
-import com.example.medtrack.ui.screens.profile.CaregiverProfileRoute
-import com.example.medtrack.ui.screens.profile.EditCaregiverProfileScreen
-import com.example.medtrack.ui.screens.patients.CaregiverPatientsScreen
-import com.example.medtrack.ui.screens.shared.CaregiverSharedScreen
-import com.example.medtrack.ui.screens.shared.PatientSharedScreen
 import com.example.medtrack.ui.screens.notifications.NotificationScreen
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
-import com.example.medtrack.ui.components.LogoutConfirmDialog
-import com.example.medtrack.ui.components.DashboardLeaveHandler
-import com.example.medtrack.ui.app.AppUiState
-import com.example.medtrack.ui.app.AppViewModel
-import com.example.medtrack.ui.app.AppViewModelFactory
-import com.example.medtrack.ui.screens.patients.PatientListViewModel
 import com.example.medtrack.ui.screens.patients.AddPatientScreen
 import com.example.medtrack.ui.screens.patients.AddPatientViewModel
+import com.example.medtrack.ui.screens.patients.AddScheduleScreen
+import com.example.medtrack.ui.screens.patients.CaregiverPatientsScreen
+import com.example.medtrack.ui.screens.patients.ConnectedCaregiver
+import com.example.medtrack.ui.screens.patients.EditPatientProfileScreen
 import com.example.medtrack.ui.screens.patients.PatientDetailsData
 import com.example.medtrack.ui.screens.patients.PatientDetailsScreen
-import com.example.medtrack.ui.screens.patients.PatientVerifyAgeScreen
-import com.example.medtrack.ui.screens.patients.EditPatientProfileScreen
 import com.example.medtrack.ui.screens.patients.PatientFormData
-import com.example.medtrack.ui.screens.patients.AddScheduleScreen
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.medtrack.reminder.platform.NotificationPermissionModal
-import com.example.medtrack.reminder.platform.areNotificationsEnabled
-import com.example.medtrack.reminder.platform.openAppNotificationSettings
-import com.example.medtrack.ui.components.SharePatientModal
-import com.example.medtrack.ui.screens.patients.ConnectedCaregiver
+import com.example.medtrack.ui.screens.patients.PatientListViewModel
+import com.example.medtrack.ui.screens.patients.PatientVerifyAgeScreen
+import com.example.medtrack.ui.screens.profile.CaregiverProfileRoute
+import com.example.medtrack.ui.screens.profile.EditCaregiverProfileScreen
+import com.example.medtrack.ui.screens.profile.PatientProfileScreen
+import com.example.medtrack.ui.screens.shared.CaregiverSharedScreen
+import com.example.medtrack.ui.screens.shared.CaregiverSharedViewModel
+import com.example.medtrack.ui.screens.shared.PatientSharedScreen
+import com.example.medtrack.ui.screens.splash.SplashScreen
 
 @Composable
 fun MedTrackNavigation() {
@@ -351,15 +352,15 @@ private fun MedTrackGraph(
 
                 val dummyCaregivers = remember {
                     listOf(
-                        ConnectedCaregiver("1", "Muhamaddyah"),
-                        ConnectedCaregiver("2", "Caregiver B"),
-                        ConnectedCaregiver("3", "Caregiver C"),
-                        ConnectedCaregiver("4", "Caregiver D"),
-                        ConnectedCaregiver("5", "Caregiver E"),
-                        ConnectedCaregiver("6", "Caregiver F"),
-                        ConnectedCaregiver("4", "Caregiver G"),
-                        ConnectedCaregiver("5", "Caregiver H"),
-                        ConnectedCaregiver("6", "Caregiver I"),
+                        ConnectedCaregiver("1", "Dalton"),
+                        ConnectedCaregiver("2", "Anya"),
+                        ConnectedCaregiver("3", "Daniel"),
+                        ConnectedCaregiver("4", "Kelly"),
+                        ConnectedCaregiver("5", "James"),
+                        ConnectedCaregiver("6", "Smith"),
+                        ConnectedCaregiver("7", "Callum"),
+                        ConnectedCaregiver("8", "Jayson"),
+                        ConnectedCaregiver("9", "Maddie"),
                     )
                 }
 
@@ -546,9 +547,9 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.CaregiverShared.route) {
-                val sharedViewModel: com.example.medtrack.ui.screens.shared.CaregiverSharedViewModel = viewModel(
+                val sharedViewModel: CaregiverSharedViewModel = viewModel(
                     factory = remember(application.sharingRepository) {
-                        com.example.medtrack.ui.screens.shared.CaregiverSharedViewModel.Factory(
+                        CaregiverSharedViewModel.Factory(
                             application.sharingRepository
                         )
                     }
@@ -563,12 +564,11 @@ private fun MedTrackGraph(
                     onSendConnectionRequest = sharedViewModel::sendConnectionRequest,
                     onAcceptConnectionRequest = sharedViewModel::acceptConnectionRequest,
                     onDeclineConnectionRequest = sharedViewModel::declineConnectionRequest,
+                    onDisconnect = sharedViewModel::disconnect,
                     onSharePatient = sharedViewModel::sharePatient,
                     onItemSelected = onCaregiverTab,
                     onNotificationClick = {
-                        navController.navigate(NavRoute.Notifications.route) {
-                            launchSingleTop = true
-                        }
+                        navController.navigate(NavRoute.Notifications.route) { launchSingleTop = true }
                     }
                 )
             }
@@ -673,11 +673,6 @@ private fun MedTrackGraph(
 
             composable(NavRoute.PatientShared.route) {
                 PatientSharedScreen(onItemSelected = onPatientTab)
-//                onNotificationClick = {
-//                    navController.navigate(NavRoute.Notifications.route) {
-//                        launchSingleTop = true
-//                    }
-//                }
             }
 
             composable(NavRoute.PatientHome.route) {

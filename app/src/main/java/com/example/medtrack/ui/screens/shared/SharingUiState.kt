@@ -19,4 +19,16 @@ data class SharingUiState(
     val searchResults: List<CaregiverSearchResult> = emptyList(),
     val connections: ConnectionLists = ConnectionLists(),
     val patients: List<AccessiblePatient> = emptyList()
-)
+) {
+    val connectedCaregivers get() = connections.connected
+    val connectionRequests get() = connections.received // nunggu Accept / Decline
+    val pendingSentRequests get() = connections.sent // yang kamu kirim, lagi Pending
+
+    val isCaregiverTabEmpty: Boolean
+        get() = connections.connected.isEmpty() &&
+                connections.received.isEmpty() &&
+                connections.sent.isEmpty()
+
+    val isPatientTabEmpty: Boolean
+        get() = patients.isEmpty()
+}

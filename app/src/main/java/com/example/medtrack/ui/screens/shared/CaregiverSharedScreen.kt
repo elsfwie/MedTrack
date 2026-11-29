@@ -51,6 +51,7 @@ fun CaregiverSharedScreen(
     onSharePatient: (String, String) -> Unit,
     onItemSelected: (Int) -> Unit,
     onNotificationClick: () -> Unit = {},
+    onDisconnect: (String) -> Unit,
     previewMode: Boolean = false
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SharingTab.CAREGIVER) }
@@ -341,6 +342,7 @@ fun PreviewCaregiverShared() {
             onSharePatient = { _, _ -> },
             onItemSelected = {},
             onNotificationClick = {},
+            onDisconnect = {},
             previewMode = false
         )
     }
