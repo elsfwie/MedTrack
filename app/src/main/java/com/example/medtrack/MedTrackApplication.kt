@@ -14,7 +14,6 @@ import kotlinx.coroutines.SupervisorJob
 import android.provider.Settings
 import com.example.medtrack.repository.LocalPatientRepository
 import com.example.medtrack.repository.PatientRepository
-import com.example.medtrack.repository.SharingRepository
 import com.example.medtrack.repository.local.DatabaseMigrations
 import android.util.Log
 import com.example.medtrack.repository.DummyDataInitializer
@@ -28,6 +27,10 @@ import com.example.medtrack.reminder.platform.ReminderEngine
 import com.example.medtrack.reminder.platform.ReminderNotifications
 import com.example.medtrack.reminder.platform.ReminderWork
 import com.example.medtrack.repository.local.IntegrationMigrations
+import com.example.medtrack.repository.SharingRepository
+import com.example.medtrack.repository.LocalSharingRepository
+import com.example.medtrack.repository.PatientScheduleRepository
+import com.example.medtrack.repository.LocalPatientScheduleRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
@@ -69,10 +72,6 @@ class MedTrackApplication : Application() {
             database = database,
             currentUser = authRepository.currentUser
         )
-    }
-
-    val sharingRepository: SharingRepository by lazy {
-        com.example.medtrack.repository.FakeSharingRepository()
     }
 
     val patientDeviceId: String by lazy {
@@ -178,5 +177,19 @@ class MedTrackApplication : Application() {
                 }
                 .collect()
         }
+    }
+
+    val sharingRepository: SharingRepository by lazy {
+        LocalSharingRepository(
+            database,
+            authRepository.currentUser
+        )
+    }
+
+    val patientScheduleRepository: PatientScheduleRepository by lazy {
+        LocalPatientScheduleRepository(
+            database,
+            authRepository.currentUser
+        )
     }
 }
