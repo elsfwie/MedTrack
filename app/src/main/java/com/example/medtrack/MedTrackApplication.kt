@@ -1,41 +1,52 @@
 package com.example.medtrack
-import androidx.room.Room
-import com.example.medtrack.repository.LocalDataRepository
-import com.example.medtrack.repository.local.MedTrackDatabase
-import com.example.medtrack.repository.AuthRepository
-import com.example.medtrack.repository.LocalReminderRepository
-import com.example.medtrack.repository.ReminderRepository
+
+import android.app.Activity
 import android.app.Application
-import com.example.medtrack.repository.FakeAuthRepository
-import com.example.medtrack.repository.SessionStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import android.os.Bundle
 import android.provider.Settings
-import com.example.medtrack.repository.LocalPatientRepository
-import com.example.medtrack.repository.PatientRepository
-import com.example.medtrack.repository.local.DatabaseMigrations
 import android.util.Log
-import com.example.medtrack.repository.DummyDataInitializer
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
+import androidx.room.Room
+import com.example.medtrack.alarm.PatientAlarmCoordinator
+import com.example.medtrack.alarm.PatientAlarmNotification
+import com.example.medtrack.alarm.PatientAlarmScheduler
+import com.example.medtrack.alarm.PatientAlarmWork
 import com.example.medtrack.model.AuthSession
+import com.example.medtrack.model.UserProfile
+import com.example.medtrack.model.UserRole
 import com.example.medtrack.reminder.platform.AndroidReminderScheduler
 import com.example.medtrack.reminder.platform.FileReminderStateStore
 import com.example.medtrack.reminder.platform.ReminderEngine
 import com.example.medtrack.reminder.platform.ReminderNotifications
 import com.example.medtrack.reminder.platform.ReminderWork
-import com.example.medtrack.repository.local.IntegrationMigrations
-import com.example.medtrack.repository.SharingRepository
-import com.example.medtrack.repository.LocalSharingRepository
-import com.example.medtrack.repository.PatientScheduleRepository
+import com.example.medtrack.repository.AuthRepository
+import com.example.medtrack.repository.DummyDataInitializer
+import com.example.medtrack.repository.FakeAuthRepository
+import com.example.medtrack.repository.LocalDataRepository
+import com.example.medtrack.repository.LocalPatientRepository
 import com.example.medtrack.repository.LocalPatientScheduleRepository
+import com.example.medtrack.repository.LocalReminderRepository
+import com.example.medtrack.repository.LocalSharingRepository
+import com.example.medtrack.repository.PatientRepository
+import com.example.medtrack.repository.PatientScheduleRepository
+import com.example.medtrack.repository.ReminderRepository
+import com.example.medtrack.repository.SessionStore
+import com.example.medtrack.repository.SharingRepository
+import com.example.medtrack.repository.local.DatabaseMigrations
+import com.example.medtrack.repository.local.IntegrationMigrations
+import com.example.medtrack.repository.local.MedTrackDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.launch
 
 class MedTrackApplication : Application() {
 
@@ -49,7 +60,7 @@ class MedTrackApplication : Application() {
         )
     }
 
-    private val database: MedTrackDatabase by lazy {
+    internal val database: MedTrackDatabase by lazy {
         Room.databaseBuilder(
             applicationContext,
             MedTrackDatabase::class.java,
@@ -82,6 +93,8 @@ class MedTrackApplication : Application() {
             ?: error("Android device ID is unavailable.")
     }
 
+
+
     override fun onCreate() {
         super.onCreate()
 
@@ -113,6 +126,138 @@ class MedTrackApplication : Application() {
                     }
                 }
             }
+        }
+
+        PatientAlarmNotification.createChannel(this)
+        PatientAlarmWork.periodic(this)
+
+        registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                private val resumed =
+                    mutableSetOf<Activity>()
+
+                override fun onActivityResumed(
+                    activity: Activity
+                ) {
+                    resumed += activity
+                    visible.value = resumed.isNotEmpty()
+
+                    applicationScope.launch {
+                        try {
+                            val user =
+                                authRepository.currentUser.value
+
+                            if (
+                                user?.role == UserRole.PATIENT
+                            ) {
+                                database.integrationDao()
+                                    .markOpened(user.id)
+                            }
+                        } catch (exception: CancellationException) {
+                            throw exception
+                        } catch (exception: Exception) {
+                            android.util.Log.e(
+                                "PatientAlarm",
+                                "Cannot record opened alarm.",
+                                exception
+                            )
+                        }
+                    }
+                }
+
+                override fun onActivityPaused(
+                    activity: Activity
+                ) {
+                    resumed -= activity
+                    visible.value = resumed.isNotEmpty()
+                }
+
+                override fun onActivityDestroyed(
+                    activity: Activity
+                ) {
+                    resumed -= activity
+                    visible.value = resumed.isNotEmpty()
+                }
+
+                override fun onActivityCreated(
+                    activity: Activity,
+                    savedInstanceState: Bundle?
+                ) = Unit
+
+                override fun onActivityStarted(
+                    activity: Activity
+                ) = Unit
+
+                override fun onActivityStopped(
+                    activity: Activity
+                ) = Unit
+
+                override fun onActivitySaveInstanceState(
+                    activity: Activity,
+                    outState: Bundle
+                ) = Unit
+            }
+        )
+
+        applicationScope.launch {
+            authRepository.currentUser
+                .onEach { user ->
+                    if (user != null) {
+                        database.medTrackDao().insertProfile(
+                            UserProfile(
+                                id = user.id,
+                                name = user.name
+                                    ?: user.email.orEmpty(),
+                                email = user.email.orEmpty(),
+                                role = user.role.name
+                            )
+                        )
+                    }
+                }
+                .retryWhen { error, _ ->
+                    if (error is CancellationException) {
+                        false
+                    } else {
+                        android.util.Log.e(
+                            "PatientAlarm",
+                            "Cannot synchronize local profile.",
+                            error
+                        )
+                        delay(2_000)
+                        true
+                    }
+                }
+                .collect()
+        }
+
+        applicationScope.launch {
+            combine(
+                authRepository.sessionState,
+                database.integrationDao()
+                    .observeAllSchedules()
+            ) { session, _ ->
+                session
+            }
+                .filter {
+                    it !is AuthSession.Checking
+                }
+                .onEach {
+                    patientAlarmCoordinator.reconcile()
+                }
+                .retryWhen { error, _ ->
+                    if (error is CancellationException) {
+                        false
+                    } else {
+                        android.util.Log.e(
+                            "PatientAlarm",
+                            "Alarm reconciliation failed.",
+                            error
+                        )
+                        delay(2_000)
+                        true
+                    }
+                }
+                .collect()
         }
     }
 
@@ -190,6 +335,25 @@ class MedTrackApplication : Application() {
         LocalPatientScheduleRepository(
             database,
             authRepository.currentUser
+        )
+    }
+
+    private val visible =
+        MutableStateFlow(false)
+
+    val appVisible =
+        visible.asStateFlow()
+
+    val patientAlarmScheduler by lazy {
+        PatientAlarmScheduler(this)
+    }
+
+    val patientAlarmCoordinator by lazy {
+        PatientAlarmCoordinator(
+            context = this,
+            db = database,
+            auth = authRepository,
+            scheduler = patientAlarmScheduler
         )
     }
 }
