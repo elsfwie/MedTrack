@@ -26,6 +26,7 @@ class AddPatientViewModelTest {
         onGenderChanged("Male")
         onAgeChanged("72")
         onPhoneChanged("0812-345 678")
+        onEmergencyContactNameChanged("  Bu Siti  ")
         onMedicalNotesChanged("  Darah tinggi  ")
     }
 
@@ -65,6 +66,7 @@ class AddPatientViewModelTest {
         assertEquals("Pak Budi", saved.name)
         assertEquals(72, saved.age)
         assertEquals("+62 0812345678", saved.emergencyContact)
+        assertEquals("Bu Siti", saved.emergencyContactName)
         assertEquals("Male", saved.gender)
         assertEquals("Darah tinggi", saved.medicalNotes)
     }

@@ -63,6 +63,7 @@ class FakePatientRepository(
 
     override suspend fun addPatient(
         name: String,
+        emergencyContactName: String?,
         age: Int,
         emergencyContact: String?,
         gender: String,
@@ -77,7 +78,8 @@ class FakePatientRepository(
             age = age,
             emergencyContact = emergencyContact?.trim()?.takeIf { it.isNotEmpty() },
             gender = gender,
-            medicalNotes = medicalNotes.trim()
+            medicalNotes = medicalNotes.trim(),
+            emergencyContactName = emergencyContactName?.trim()?.takeIf { it.isNotEmpty() }
         )
         patients.update { it + patient }
         addCalls++
@@ -86,6 +88,7 @@ class FakePatientRepository(
 
     override suspend fun updatePatient(
         patientId: String,
+        emergencyContactName: String?,
         name: String,
         age: Int,
         emergencyContact: String?,
@@ -105,7 +108,8 @@ class FakePatientRepository(
                         age = age,
                         emergencyContact = emergencyContact?.trim()?.takeIf { it.isNotEmpty() },
                         gender = gender,
-                        medicalNotes = medicalNotes.trim()
+                        medicalNotes = medicalNotes.trim(),
+                        emergencyContactName = emergencyContactName?.trim()?.takeIf { it.isNotEmpty() }
                     )
                 } else {
                     patient

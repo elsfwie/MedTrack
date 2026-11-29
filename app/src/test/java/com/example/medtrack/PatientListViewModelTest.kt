@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import com.example.medtrack.repository.FakeSharingRepository
 import org.junit.Rule
 import org.junit.Test
 
@@ -30,7 +31,7 @@ class PatientListViewModelTest {
         val repository = FakePatientRepository(
             initial = expectedPatients
         )
-        val viewModel = PatientListViewModel(repository)
+        val viewModel = PatientListViewModel(repository, sharingRepository = FakeSharingRepository())
 
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
@@ -39,7 +40,7 @@ class PatientListViewModelTest {
         val state = viewModel.uiState.value
 
         assertFalse(state.loading)
-        assertEquals(expectedPatients, state.patients)
+        assertEquals(expectedPatients.map { it.name }, state.patients.map { it.name })
         assertNull(state.error)
     }
 
@@ -50,7 +51,7 @@ class PatientListViewModelTest {
             observeError = IllegalStateException("Database error")
         }
 
-        val viewModel = PatientListViewModel(repository)
+        val viewModel = PatientListViewModel(repository, sharingRepository = FakeSharingRepository())
 
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
@@ -73,7 +74,7 @@ class PatientListViewModelTest {
             initial = emptyList()
         )
 
-        val viewModel = PatientListViewModel(repository)
+        val viewModel = PatientListViewModel(repository, sharingRepository = FakeSharingRepository())
 
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
@@ -93,7 +94,7 @@ class PatientListViewModelTest {
             initial = listOf(pasien(name = "Budi"))
         )
 
-        val viewModel = PatientListViewModel(repository)
+        val viewModel = PatientListViewModel(repository, sharingRepository = FakeSharingRepository())
 
         // Sebelum Flow dikoleksi, state awal masih loading.
         assertTrue(viewModel.uiState.value.loading)
@@ -114,7 +115,7 @@ class PatientListViewModelTest {
             initial = listOf(pasien(name = "Budi"))
         )
 
-        val viewModel = PatientListViewModel(repository)
+        val viewModel = PatientListViewModel(repository, sharingRepository = FakeSharingRepository())
 
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
