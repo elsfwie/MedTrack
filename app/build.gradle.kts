@@ -83,6 +83,7 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    implementation("androidx.work:work-runtime:2.11.2")
 }
 
 class RoomSchemaArgProvider(
