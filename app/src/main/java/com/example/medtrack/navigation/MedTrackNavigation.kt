@@ -73,6 +73,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.medtrack.reminder.platform.NotificationPermissionModal
 import com.example.medtrack.reminder.platform.areNotificationsEnabled
 import com.example.medtrack.reminder.platform.openAppNotificationSettings
+import com.example.medtrack.ui.components.SharePatientModal
+import com.example.medtrack.ui.screens.patients.ConnectedCaregiver
 
 @Composable
 fun MedTrackNavigation() {
@@ -332,6 +334,8 @@ private fun MedTrackGraph(
                 )
             }
             composable(NavRoute.Patient.route) {
+                var showShareModal by remember { mutableStateOf(false) }
+                var selectedPatientIds by remember { mutableStateOf<List<String>>(emptyList()) }
                 val patientListModel: PatientListViewModel = viewModel(
                     key = "patient-list-${user.id}",
                     factory = remember(
@@ -344,6 +348,20 @@ private fun MedTrackGraph(
                         )
                     }
                 )
+
+                val dummyCaregivers = remember {
+                    listOf(
+                        ConnectedCaregiver("1", "Muhamaddyah"),
+                        ConnectedCaregiver("2", "Caregiver B"),
+                        ConnectedCaregiver("3", "Caregiver C"),
+                        ConnectedCaregiver("4", "Caregiver D"),
+                        ConnectedCaregiver("5", "Caregiver E"),
+                        ConnectedCaregiver("6", "Caregiver F"),
+                        ConnectedCaregiver("4", "Caregiver G"),
+                        ConnectedCaregiver("5", "Caregiver H"),
+                        ConnectedCaregiver("6", "Caregiver I"),
+                    )
+                }
 
                 val patientListState by patientListModel.uiState
                     .collectAsStateWithLifecycle()
@@ -360,11 +378,8 @@ private fun MedTrackGraph(
                     },
 
                     onSharePatients = { patientIds ->
-                        Toast.makeText(
-                            context,
-                            "Sharing feature will be available soon.",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        selectedPatientIds = patientIds.toList()
+                        showShareModal = true
                     },
 
                     onPatientClick = { patientId ->
@@ -379,6 +394,22 @@ private fun MedTrackGraph(
 
                     state = patientListState
                 )
+                if (showShareModal) {
+                    SharePatientModal(
+                        caregivers = dummyCaregivers,
+                        onDismiss = { showShareModal = false },
+                        onSend = { caregiverIds ->
+                            // TODO nanti: kirim ke backend
+                            // POST /sharing/share { patientIds: selectedPatientIds, caregiverIds: caregiverIds }
+                            Toast.makeText(
+                                context,
+                                "Shared to ${caregiverIds.size} caregiver(s)",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            showShareModal = false
+                        }
+                    )
+                }
             }
 
             composable(NavRoute.AddPatient.route) {
