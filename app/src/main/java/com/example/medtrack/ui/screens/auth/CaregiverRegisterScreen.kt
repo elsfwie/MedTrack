@@ -47,8 +47,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.example.medtrack.R
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.ui.components.BackButton
+import com.example.medtrack.ui.components.OfflinePopup
 import com.example.medtrack.ui.theme.MedTrackTheme
 
 private val PlaceholderColor = Color(0xFF95AAAA)
@@ -74,6 +78,23 @@ fun CaregiverRegisterScreen(
     var confirmPasswordVisible by remember {
         mutableStateOf(false)
     }
+
+    // Popup offline: backend tidak jalan -> coba lagi atau pakai data dummy.
+    val backendOffline by BackendApi.offline.collectAsState()
+    if (backendOffline) {
+        OfflinePopup(
+            onRetry = {
+                BackendApi.offline.value = false
+                onSignUpClick()
+            },
+            onUseDummy = {
+                BackendApi.useDummy = true
+                BackendApi.offline.value = false
+                onSignUpClick()
+            }
+        )
+    }
+
     val email = uiState.email
     val password = uiState.password
     val confirmPassword = uiState.confirmPassword

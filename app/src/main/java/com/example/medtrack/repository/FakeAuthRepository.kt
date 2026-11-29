@@ -110,6 +110,25 @@ class FakeAuthRepository(
         email: String,
         password: String
     ): Result<AuthUser> {
+        // Backend dulu; kalau backend tidak jalan, popup offline muncul di layar
+        // dan user bisa memakai data dummy lewat BackendApi.useDummy.
+        if (!BackendApi.useDummy) {
+            try {
+                val backendUser = BackendApi.login(
+                    email = normalizeEmail(email),
+                    password = password
+                )
+                persistSignIn(backendUser)
+                return Result.success(backendUser)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: java.io.IOException) {
+                return Result.failure(exception)
+            } catch (exception: IllegalArgumentException) {
+                return Result.failure(exception)
+            }
+        }
+
         delay(1000)
 
         val account = accounts[normalizeEmail(email)]
@@ -136,9 +155,28 @@ class FakeAuthRepository(
             )
         }
 
-        delay(1000)
-
         val normalizedEmail = normalizeEmail(email)
+
+        // Sama seperti login: backend asli dulu, dummy hanya kalau backend mati.
+        if (!BackendApi.useDummy) {
+            try {
+                val backendUser = BackendApi.register(
+                    name = name.trim(),
+                    email = normalizedEmail,
+                    password = password
+                )
+                persistSignIn(backendUser)
+                return Result.success(backendUser)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: java.io.IOException) {
+                return Result.failure(exception)
+            } catch (exception: IllegalArgumentException) {
+                return Result.failure(exception)
+            }
+        }
+
+        delay(1000)
 
         if (accounts.containsKey(normalizedEmail)) {
             return Result.failure(
@@ -183,6 +221,7 @@ class FakeAuthRepository(
     }
 
     override suspend fun logout(): Result<Unit> {
+        BackendApi.token = null
         withContext(NonCancellable) {
             sessionStore.clear()
             publish(null)

@@ -15,5 +15,7 @@ data class AddPatientUiState(
     val phoneError: String? = null,
     val errorMessage: String? = null,
     val isSaving: Boolean = false,
-    val isSaved: Boolean = false
+    val isSaved: Boolean = false,
+    // Kode klaim dari backend, muncul sekali setelah pasien berhasil dibuat di backend.
+    val claimCode: String? = null
 )

@@ -2,6 +2,7 @@ package com.example.medtrack.ui.screens.patients
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.PatientRepository
 import com.example.medtrack.validation.AuthValidator
 import kotlinx.coroutines.CancellationException
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModelProvider
+import java.io.IOException
 
 
 class AddPatientViewModel(
@@ -159,6 +161,35 @@ class AddPatientViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
 
+            // Backend asli dulu supaya pasien punya kode klaim. Kalau backend mati,
+            // popup offline muncul di layar dan pasien BELUM disimpan di mana pun
+            // (tidak ada risiko dobel saat "Try again"). "Use Dummy" lanjut tanpa backend.
+            var backendCode: String? = null
+            if (!BackendApi.useDummy && BackendApi.token != null) {
+                try {
+                    val backendId = BackendApi.createPatient(
+                        name = cleanName,
+                        age = parsedAge,
+                        emergencyContact = "${current.countryCode} ${current.phoneNumber}"
+                    )
+                    backendCode = BackendApi.makeCode(backendId)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: IOException) {
+                    BackendApi.offline.value = true
+                    _uiState.update { it.copy(isSaving = false) }
+                    return@launch
+                } catch (exception: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            isSaving = false,
+                            errorMessage = "Pasien gagal disimpan. Coba lagi."
+                        )
+                    }
+                    return@launch
+                }
+            }
+
             try {
                 repository.addPatient(
                     name = cleanName,
@@ -169,7 +200,7 @@ class AddPatientViewModel(
                     medicalNotes = current.medicalNotes.trim()
                 )
 
-                _uiState.update { it.copy(isSaved = true) }
+                _uiState.update { it.copy(isSaved = true, claimCode = backendCode) }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
