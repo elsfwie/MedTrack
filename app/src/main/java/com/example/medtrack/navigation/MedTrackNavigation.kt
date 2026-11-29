@@ -49,7 +49,6 @@ import com.example.medtrack.ui.screens.shared.CaregiverSharedScreen
 import com.example.medtrack.ui.screens.shared.PatientSharedScreen
 import com.example.medtrack.ui.screens.notifications.NotificationScreen
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
@@ -67,6 +66,13 @@ import com.example.medtrack.ui.screens.patients.PatientVerifyAgeScreen
 import com.example.medtrack.ui.screens.patients.EditPatientProfileScreen
 import com.example.medtrack.ui.screens.patients.PatientFormData
 import com.example.medtrack.ui.screens.patients.AddScheduleScreen
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.medtrack.reminder.platform.NotificationPermissionModal
+import com.example.medtrack.reminder.platform.areNotificationsEnabled
+import com.example.medtrack.reminder.platform.openAppNotificationSettings
 
 @Composable
 fun MedTrackNavigation() {
@@ -134,6 +140,24 @@ private fun MedTrackGraph(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+
+    var notificationsAllowed by remember {
+        mutableStateOf(areNotificationsEnabled(context))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsAllowed = areNotificationsEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     var patientSchedules by remember {
         mutableStateOf<Map<String, List<com.example.medtrack.ui.screens.patients.PatientScheduleItem>>>(emptyMap())
     }
@@ -678,6 +702,13 @@ private fun MedTrackGraph(
                 )
             }
         }
+    }
+    if (user != null && !notificationsAllowed) {
+        NotificationPermissionModal(
+            onAllowClick = {
+                openAppNotificationSettings(context)
+            }
+        )
     }
 }
 

@@ -12,26 +12,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.example.medtrack.model.AuthSession
 import com.example.medtrack.navigation.MedTrackNavigation
 import com.example.medtrack.reminder.platform.ReminderIntents
 import com.example.medtrack.reminder.platform.ReminderOpenRequest
-import com.example.medtrack.reminder.platform.ReminderPermissionPanel
 import com.example.medtrack.reminder.platform.ReminderWork
 import com.example.medtrack.ui.theme.MedTrackTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import com.example.medtrack.reminder.platform.ReminderNotifications
 
 class MainActivity : ComponentActivity() {
 
@@ -63,42 +54,8 @@ class MainActivity : ComponentActivity() {
         refreshReminderCapabilities()
 
         setContent {
-            val session by app.authRepository.sessionState
-                .collectAsStateWithLifecycle()
-
-            val showPermissionPanel =
-                session is AuthSession.SignedIn &&
-                        (!notificationsAllowed || !exactAlarmsAllowed)
-
             MedTrackTheme {
-                Column(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    if (showPermissionPanel) {
-                        Box(
-                            modifier = Modifier.statusBarsPadding()
-                        ) {
-                            ReminderPermissionPanel(
-                                notificationsAllowed =
-                                    notificationsAllowed,
-                                exactAlarmsAllowed =
-                                    exactAlarmsAllowed,
-                                onRequestNotifications =
-                                    ::requestNotifications,
-                                onOpenNotificationSettings =
-                                    ::openNotificationSettings,
-                                onRequestExactAlarms =
-                                    ::requestExactAlarms
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        MedTrackNavigation()
-                    }
-                }
+                MedTrackNavigation()
             }
         }
     }
