@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.medtrack.model.UserProfile
 
+
 @Entity(
     tableName = "patients",
     foreignKeys = [

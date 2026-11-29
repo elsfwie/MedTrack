@@ -27,6 +27,7 @@ import com.example.medtrack.reminder.platform.FileReminderStateStore
 import com.example.medtrack.reminder.platform.ReminderEngine
 import com.example.medtrack.reminder.platform.ReminderNotifications
 import com.example.medtrack.reminder.platform.ReminderWork
+import com.example.medtrack.repository.local.IntegrationMigrations
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
@@ -53,7 +54,8 @@ class MedTrackApplication : Application() {
         )
             .addMigrations(
                 DatabaseMigrations.MIGRATION_1_2,
-                DatabaseMigrations.MIGRATION_2_3
+                IntegrationMigrations.FROM_2,
+                IntegrationMigrations.FROM_3
             )
             .build()
     }
