@@ -29,4 +29,6 @@ interface SharingRepository {
         patientId: String,
         caregiverId: String
     )
+
+    suspend fun disconnectConnection(connectionId: String)
 }
