@@ -7,160 +7,177 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.medtrack.alarm.PatientAlarmNotification
+import com.example.medtrack.alarm.PatientAlarmWork
+import com.example.medtrack.model.AuthSession
+import com.example.medtrack.model.UserRole
 import com.example.medtrack.navigation.MedTrackNavigation
-import com.example.medtrack.reminder.platform.ReminderIntents
-import com.example.medtrack.reminder.platform.ReminderOpenRequest
-import com.example.medtrack.reminder.platform.ReminderWork
 import com.example.medtrack.ui.theme.MedTrackTheme
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private val app: MedTrackApplication
         get() = application as MedTrackApplication
 
-    private var notificationsAllowed by mutableStateOf(true)
-    private var exactAlarmsAllowed by mutableStateOf(true)
+    private var notificationAllowed by
+    mutableStateOf(false)
 
-    // Titik integrasi untuk Architecture/navigation engineer.
-    var pendingReminderOpen by mutableStateOf<ReminderOpenRequest?>(null)
-        private set
+    private var exactAllowed by
+    mutableStateOf(false)
 
-    private val notificationPermissionLauncher =
+    private val requestNotification =
         registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) {
-            refreshReminderCapabilities()
-            reconcileReminders()
+            refresh()
+            PatientAlarmWork.enqueue(this)
         }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(
+        savedInstanceState: Bundle?
+    ) {
         super.onCreate(savedInstanceState)
 
-        pendingReminderOpen =
-            ReminderIntents.readOpenRequest(intent)
-
         enableEdgeToEdge()
-        refreshReminderCapabilities()
+        refresh()
 
         setContent {
+            val session by app.authRepository.sessionState
+                .collectAsStateWithLifecycle()
+
+            val user =
+                (session as? AuthSession.SignedIn)?.user
+
             MedTrackTheme {
-                MedTrackNavigation()
+                Column(
+                    Modifier.fillMaxSize()
+                ) {
+                    if (
+                        user?.role == UserRole.PATIENT &&
+                        (!notificationAllowed || !exactAllowed)
+                    ) {
+                        Column(
+                            Modifier.statusBarsPadding()
+                        ) {
+                            if (!notificationAllowed) {
+                                TextButton(
+                                    onClick = {
+                                        if (
+                                            Build.VERSION.SDK_INT >= 33
+                                        ) {
+                                            requestNotification.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            )
+                                        } else {
+                                            notificationSettings()
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        "Izinkan notifikasi alarm"
+                                    )
+                                }
+
+                                TextButton(
+                                    onClick = ::notificationSettings
+                                ) {
+                                    Text(
+                                        "Pengaturan notifikasi"
+                                    )
+                                }
+                            }
+
+                            if (!exactAllowed) {
+                                TextButton(
+                                    onClick = {
+                                        if (
+                                            Build.VERSION.SDK_INT >= 31
+                                        ) {
+                                            openSettings(
+                                                Intent(
+                                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                    Uri.parse(
+                                                        "package:$packageName"
+                                                    )
+                                                )
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        "Izinkan alarm dan pengingat"
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        Modifier.weight(1f)
+                    ) {
+                        MedTrackNavigation()
+                    }
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        refreshReminderCapabilities()
-        reconcileReminders()
+
+        refresh()
+        PatientAlarmWork.enqueue(this)
     }
 
-    override fun onNewIntent(intent: Intent) {
+    override fun onNewIntent(
+        intent: Intent
+    ) {
         super.onNewIntent(intent)
         setIntent(intent)
-
-        pendingReminderOpen =
-            ReminderIntents.readOpenRequest(intent)
     }
 
-    fun consumeReminderOpenRequest() {
-        pendingReminderOpen = null
+    private fun refresh() {
+        notificationAllowed =
+            PatientAlarmNotification.allowed(this)
 
-        // Hindari memproses ulang payload yang sudah dikonsumsi
-        // ketika activity dibuat ulang.
-        intent?.let { currentIntent ->
-            if (currentIntent.action == ReminderIntents.ACTION_OPEN) {
-                currentIntent.action = null
-                currentIntent.data = null
-                currentIntent.removeExtra(
-                    ReminderIntents.EXTRA_OWNER_ID
-                )
-                currentIntent.removeExtra(
-                    ReminderIntents.EXTRA_SCHEDULE_ID
-                )
-                currentIntent.removeExtra(
-                    ReminderIntents.EXTRA_TRIGGER_AT
-                )
-            }
-        }
+        exactAllowed =
+            app.patientAlarmScheduler.allowed()
     }
 
-    private fun refreshReminderCapabilities() {
-        notificationsAllowed =
-            app.reminderNotifications.isEnabled()
-
-        exactAlarmsAllowed =
-            app.reminderScheduler.canScheduleExactAlarms()
-    }
-
-    private fun reconcileReminders() {
-        lifecycleScope.launch {
-            try {
-                app.reminderEngine.reconcile()
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (exception: Exception) {
-                Log.e(
-                    "MedTrackReminder",
-                    "Foreground reconciliation failed.",
-                    exception
-                )
-                ReminderWork.enqueue(applicationContext)
-            }
-        }
-    }
-
-    private fun requestNotifications() {
-        if (
-            Build.VERSION.SDK_INT >=
-            Build.VERSION_CODES.TIRAMISU
-        ) {
-            notificationPermissionLauncher.launch(
-                Manifest.permission.POST_NOTIFICATIONS
-            )
-        } else {
-            openNotificationSettings()
-        }
-    }
-
-    private fun openNotificationSettings() {
+    private fun notificationSettings() {
         openSettings(
-            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            Intent(
+                Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+            )
                 .putExtra(
                     Settings.EXTRA_APP_PACKAGE,
                     packageName
                 )
                 .putExtra(
                     Settings.EXTRA_CHANNEL_ID,
-                    com.example.medtrack.reminder.platform
-                        .ReminderNotifications.CHANNEL_ID
+                    PatientAlarmNotification.CHANNEL
                 )
         )
     }
 
-    private fun requestExactAlarms() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            openSettings(
-                Intent(
-                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                    Uri.parse("package:$packageName")
-                )
-            )
-        }
-    }
-
-    private fun openSettings(settingsIntent: Intent) {
+    private fun openSettings(
+        settingsIntent: Intent
+    ) {
         try {
             startActivity(settingsIntent)
         } catch (_: ActivityNotFoundException) {
