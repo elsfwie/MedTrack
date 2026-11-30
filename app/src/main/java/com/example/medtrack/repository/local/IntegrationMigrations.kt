@@ -5,6 +5,33 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 object IntegrationMigrations {
 
+    val FROM_4 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val hasBackendId =
+                db.query("PRAGMA table_info(`patients`)").use { cursor ->
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    var found = false
+
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(nameIndex) == "backendId") {
+                            found = true
+                            break
+                        }
+                    }
+
+                    found
+                }
+
+            if (!hasBackendId) {
+                db.execSQL(
+                    "ALTER TABLE `patients` ADD COLUMN `backendId` TEXT"
+                )
+            }
+
+            createTables(db)
+        }
+    }
+
     val FROM_2 = object : Migration(2, 4) {
         override fun migrate(
             db: SupportSQLiteDatabase

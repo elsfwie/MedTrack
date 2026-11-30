@@ -68,8 +68,9 @@ class MedTrackApplication : Application() {
         )
             .addMigrations(
                 DatabaseMigrations.MIGRATION_1_2,
-                IntegrationMigrations.FROM_2,
-                IntegrationMigrations.FROM_3
+                DatabaseMigrations.MIGRATION_2_3,
+                DatabaseMigrations.MIGRATION_3_4,
+                IntegrationMigrations.FROM_4
             )
             .build()
     }

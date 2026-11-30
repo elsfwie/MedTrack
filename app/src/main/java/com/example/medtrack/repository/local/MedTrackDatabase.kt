@@ -15,7 +15,7 @@ import com.example.medtrack.model.UserProfile
         PatientScheduleEntity::class,
         AlarmOccurrenceEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class MedTrackDatabase : RoomDatabase() {

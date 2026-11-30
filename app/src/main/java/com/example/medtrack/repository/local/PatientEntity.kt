@@ -34,5 +34,8 @@ data class PatientEntity(
     val gender: String = "Not specified",
 
     @ColumnInfo(defaultValue = "''")
-    val medicalNotes: String = ""
+    val medicalNotes: String = "",
+
+    // id pasien versi backend (null kalau pasien hanya ada di database lokal).
+    val backendId: String? = null
 )

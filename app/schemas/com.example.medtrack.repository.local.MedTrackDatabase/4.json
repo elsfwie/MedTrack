@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 4,
-    "identityHash": "5292db5202a2dc55c0700ca45a5d7ddb",
+    "identityHash": "c329e404d36ad9d899195be41620e3e2",
     "entities": [
       {
         "tableName": "profiles",
@@ -121,7 +121,7 @@
       },
       {
         "tableName": "patients",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `createdBy` TEXT NOT NULL, `name` TEXT NOT NULL, `age` INTEGER NOT NULL, `emergencyContact` TEXT, `gender` TEXT NOT NULL DEFAULT 'Not specified', `medicalNotes` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`), FOREIGN KEY(`createdBy`) REFERENCES `profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `createdBy` TEXT NOT NULL, `name` TEXT NOT NULL, `age` INTEGER NOT NULL, `emergencyContact` TEXT, `gender` TEXT NOT NULL DEFAULT 'Not specified', `medicalNotes` TEXT NOT NULL DEFAULT '', `backendId` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`createdBy`) REFERENCES `profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -165,6 +165,11 @@
             "affinity": "TEXT",
             "notNull": true,
             "defaultValue": "''"
+          },
+          {
+            "fieldPath": "backendId",
+            "columnName": "backendId",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -197,307 +202,11 @@
             ]
           }
         ]
-      },
-      {
-        "tableName": "caregiver_connections",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `pairKey` TEXT NOT NULL, `fromId` TEXT NOT NULL, `toId` TEXT NOT NULL, `status` TEXT NOT NULL, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "pairKey",
-            "columnName": "pairKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fromId",
-            "columnName": "fromId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "toId",
-            "columnName": "toId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "status",
-            "columnName": "status",
-            "affinity": "TEXT",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_caregiver_connections_pairKey",
-            "unique": true,
-            "columnNames": [
-              "pairKey"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_caregiver_connections_pairKey` ON `${TABLE_NAME}` (`pairKey`)"
-          }
-        ]
-      },
-      {
-        "tableName": "patient_shares",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`patientId` TEXT NOT NULL, `caregiverId` TEXT NOT NULL, `connectionId` TEXT NOT NULL, PRIMARY KEY(`patientId`, `caregiverId`), FOREIGN KEY(`patientId`) REFERENCES `patients`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`connectionId`) REFERENCES `caregiver_connections`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "patientId",
-            "columnName": "patientId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "caregiverId",
-            "columnName": "caregiverId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "connectionId",
-            "columnName": "connectionId",
-            "affinity": "TEXT",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "patientId",
-            "caregiverId"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_patient_shares_connectionId",
-            "unique": false,
-            "columnNames": [
-              "connectionId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_patient_shares_connectionId` ON `${TABLE_NAME}` (`connectionId`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "patients",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "patientId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "caregiver_connections",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "connectionId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "patient_schedules",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `patientId` TEXT NOT NULL, `revision` TEXT NOT NULL, `medicineName` TEXT NOT NULL, `dose` TEXT NOT NULL, `dosageForm` TEXT NOT NULL, `daysCsv` TEXT NOT NULL, `frequency` INTEGER NOT NULL, `timesCsv` TEXT NOT NULL, `enabled` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`patientId`) REFERENCES `patients`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "patientId",
-            "columnName": "patientId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "revision",
-            "columnName": "revision",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "medicineName",
-            "columnName": "medicineName",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "dose",
-            "columnName": "dose",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "dosageForm",
-            "columnName": "dosageForm",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "daysCsv",
-            "columnName": "daysCsv",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "frequency",
-            "columnName": "frequency",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "timesCsv",
-            "columnName": "timesCsv",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "enabled",
-            "columnName": "enabled",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_patient_schedules_patientId",
-            "unique": false,
-            "columnNames": [
-              "patientId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_patient_schedules_patientId` ON `${TABLE_NAME}` (`patientId`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "patients",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "patientId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "alarm_occurrences",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `scheduleId` TEXT NOT NULL, `patientId` TEXT NOT NULL, `revision` TEXT NOT NULL, `triggerAtMillis` INTEGER NOT NULL, `state` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`scheduleId`) REFERENCES `patient_schedules`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "scheduleId",
-            "columnName": "scheduleId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "patientId",
-            "columnName": "patientId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "revision",
-            "columnName": "revision",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "triggerAtMillis",
-            "columnName": "triggerAtMillis",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "state",
-            "columnName": "state",
-            "affinity": "TEXT",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_alarm_occurrences_scheduleId",
-            "unique": false,
-            "columnNames": [
-              "scheduleId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_alarm_occurrences_scheduleId` ON `${TABLE_NAME}` (`scheduleId`)"
-          },
-          {
-            "name": "index_alarm_occurrences_patientId",
-            "unique": false,
-            "columnNames": [
-              "patientId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_alarm_occurrences_patientId` ON `${TABLE_NAME}` (`patientId`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "patient_schedules",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "scheduleId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5292db5202a2dc55c0700ca45a5d7ddb')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c329e404d36ad9d899195be41620e3e2')"
     ]
   }
 }

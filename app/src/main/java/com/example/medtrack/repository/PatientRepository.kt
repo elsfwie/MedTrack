@@ -29,4 +29,7 @@ interface PatientRepository {
     )
 
     suspend fun deletePatient(patientId: String)
+
+    // Menyimpan id pasien versi backend setelah pasien dibuat di backend.
+    suspend fun attachBackendId(patientId: String, backendId: String)
 }
