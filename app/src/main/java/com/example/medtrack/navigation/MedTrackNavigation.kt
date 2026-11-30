@@ -10,10 +10,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.flow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +27,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -38,11 +45,16 @@ import com.example.medtrack.reminder.platform.NotificationPermissionModal
 import com.example.medtrack.reminder.platform.areNotificationsEnabled
 import com.example.medtrack.reminder.platform.openAppNotificationSettings
 import com.example.medtrack.repository.AuthRepository
+import com.example.medtrack.model.sharing.CaregiverSearchResult
+import com.example.medtrack.repository.BackendApi
+import com.example.medtrack.repository.PatientAuthApi
+import com.example.medtrack.repository.PatientProfileData
 import com.example.medtrack.ui.app.AppUiState
 import com.example.medtrack.ui.app.AppViewModel
 import com.example.medtrack.ui.app.AppViewModelFactory
 import com.example.medtrack.ui.components.DashboardLeaveHandler
 import com.example.medtrack.ui.components.LogoutConfirmDialog
+import com.example.medtrack.ui.components.OfflinePopup
 import com.example.medtrack.ui.components.SharePatientModal
 import com.example.medtrack.ui.screens.auth.CaregiverLoginScreen
 import com.example.medtrack.ui.screens.auth.CaregiverRegisterScreen
@@ -68,6 +80,7 @@ import com.example.medtrack.ui.screens.patients.PatientDetailsData
 import com.example.medtrack.ui.screens.patients.PatientDetailsScreen
 import com.example.medtrack.ui.screens.patients.PatientDetailViewModel
 import com.example.medtrack.ui.screens.patients.PatientFormData
+import com.example.medtrack.ui.screens.patients.PatientScheduleItem
 import com.example.medtrack.ui.screens.patients.PatientListViewModel
 import com.example.medtrack.ui.screens.patients.PatientVerifyAgeScreen
 import com.example.medtrack.ui.screens.profile.CaregiverProfileRoute
@@ -327,6 +340,51 @@ private fun MedTrackGraph(
                     }
                 }
             }
+
+            // Rute Verifikasi Umur Pasien (dijalankan saat masih logged out:
+            // kode + umur diverifikasi sebelum sesi pasien dibuat).
+            composable(NavRoute.PatientVerifyAge.route) {
+                // VM yang sama dengan layar login pasien, supaya kode yang
+                // sudah diketik tetap ada saat verifikasi umur dijalankan.
+                val loginEntry = remember {
+                    navController.getBackStackEntry(NavRoute.PatientLogin.route)
+                }
+                val model: PatientLoginViewModel = viewModel(
+                    viewModelStoreOwner = loginEntry,
+                    factory = remember(authRepository) {
+                        PatientLoginViewModelFactory(
+                            authRepository = authRepository,
+                            deviceId = application.patientDeviceId
+                        )
+                    }
+                )
+
+                val state by model.uiState.collectAsStateWithLifecycle()
+
+                PatientVerifyAgeScreen(
+                    onBackClick = {
+                        navController.popBackStack()
+                    },
+                    onVerifySuccess = { age ->
+                        // simpan umur
+                        model.onAgeChanged(age)
+
+                        // kirim kode dan umur ke backend
+                        model.login()
+                    }
+                )
+
+                // menampilkan pesan jika verifikasi gagal.
+                LaunchedEffect(state.loginError) {
+                    state.loginError?.let { message ->
+                        Toast.makeText(
+                            context,
+                            message,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
         } else if (user.role == UserRole.CAREGIVER) {
             composable(NavRoute.EditCaregiverProfile.route) {
                 EditCaregiverProfileScreen(
@@ -480,6 +538,35 @@ private fun MedTrackGraph(
                 )
                 val detailState by detailModel.uiState.collectAsStateWithLifecycle()
 
+                // Jadwal obat pasien dari backend; muat ulang saat data berubah.
+                val dataVersion by BackendApi.dataVersion.collectAsStateWithLifecycle()
+                var patientMedications by remember(currentPatientId) {
+                    mutableStateOf<List<PatientScheduleItem>>(emptyList())
+                }
+                LaunchedEffect(currentPatientId, dataVersion) {
+                    if (currentPatientId.isBlank()) return@LaunchedEffect
+                    try {
+                        patientMedications = BackendApi.getMedications(currentPatientId)
+                            .map { item ->
+                                val obj = item.jsonObject
+                                val time = obj["time"]?.jsonPrimitive?.content
+                                PatientScheduleItem(
+                                    id = obj["id"]!!.jsonPrimitive.content,
+                                    medicineName = obj["name"]?.jsonPrimitive?.content ?: "",
+                                    dosage = obj["dosage"]?.jsonPrimitive?.content ?: "",
+                                    dosageForm = "",
+                                    intakeTiming = time ?: "",
+                                    selectedDays = setOf(1, 2, 3, 4, 5, 6, 7),
+                                    reminderTimes = listOfNotNull(time)
+                                )
+                            }
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        // backend mati -> daftar tetap kosong, popup offline lewat layar lain
+                    }
+                }
+
                 val loadedPatient = detailState.patient
                 PatientDetailsScreen(
                     patient = PatientDetailsData(
@@ -490,7 +577,7 @@ private fun MedTrackGraph(
                         emergencyContactNumber = loadedPatient?.emergencyContact.orEmpty(),
                         medicalNotes = loadedPatient?.medicalNotes.orEmpty()
                     ),
-                    schedules = patientSchedules[currentPatientId].orEmpty(),
+                    schedules = patientMedications,
                     claimCode = detailState.claimCode,
                     onRetryClaimCode = detailModel::loadClaimCode,
                     onBackClick = { navController.popBackStack() },
@@ -522,14 +609,32 @@ private fun MedTrackGraph(
                 // Mengambil ID pasien dari navigation argument.
                 val patientId = backStackEntry.arguments?.getString("patientId")
                 val currentPatientId = patientId ?: ""
+                val saveScope = rememberCoroutineScope()
 
                 AddScheduleScreen(
                     onBackClick = {
                         navController.popBackStack()
                     },
                     onSaveSchedule = { newSchedule ->
-                        val existing = patientSchedules[currentPatientId].orEmpty()
-                        patientSchedules = patientSchedules + (currentPatientId to (existing + newSchedule))
+                        // Jadwal obat langsung ke backend (Supabase).
+                        saveScope.launch {
+                            try {
+                                BackendApi.createMedication(
+                                    patientId = currentPatientId,
+                                    name = newSchedule.medicineName,
+                                    dosage = newSchedule.dosage,
+                                    time = newSchedule.reminderTimes.firstOrNull()
+                                )
+                            } catch (exception: CancellationException) {
+                                throw exception
+                            } catch (exception: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    "Gagal menyimpan jadwal ke server.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                         navController.popBackStack()
                     }
                 )
@@ -540,25 +645,85 @@ private fun MedTrackGraph(
                 route = NavRoute.EditPatientProfile.route,
                 arguments = listOf(navArgument("patientId") { type = NavType.StringType })
             ) { backStackEntry ->
-                // Data dummy (Nanti diambil dari ViewModel berdasarkan patientId)
-                val dummyInitialData = PatientFormData(
-                    name = "Anna",
-                    gender = "Female",
-                    age = 79,
-                    emergencyContactName = "Jane Doe",
-                    emergencyContact = "+62 81234516382",
-                    medicalNotes = "has a seafood allergy—specifically to shrimp—and I cannot take any medication that contains amoxicillin. Also allergic to peanuts and dust."
-                )
+                val editPatientId = backStackEntry.arguments?.getString("patientId") ?: ""
+                val editScope = rememberCoroutineScope()
 
-                EditPatientProfileScreen(
-                    initialData = dummyInitialData,
-                    onBackClick = { navController.popBackStack() },
-                    onSave = { updatedData ->
-                        // TODO: Panggil ViewModel untuk update data ke backend/database
-                        // Jika berhasil, kembali ke halaman detail
-                        navController.popBackStack()
-                    }
-                )
+                // Data pasien asli dari database (backend dulu, fallback lokal).
+                var editFormData by remember { mutableStateOf<PatientFormData?>(null) }
+                LaunchedEffect(editPatientId) {
+                    val patient = application.patientRepository.getPatient(editPatientId)
+                    editFormData = PatientFormData(
+                        name = patient?.name.orEmpty(),
+                        gender = patient?.gender ?: "Not specified",
+                        age = patient?.age ?: 0,
+                        emergencyContactName = patient?.emergencyContactName.orEmpty(),
+                        emergencyContact = patient?.emergencyContact.orEmpty(),
+                        medicalNotes = patient?.medicalNotes.orEmpty()
+                    )
+                }
+
+                var pendingSave by remember { mutableStateOf<PatientFormData?>(null) }
+                val backendOffline by BackendApi.offline.collectAsState()
+                if (backendOffline) {
+                    OfflinePopup(
+                        onRetry = {
+                            BackendApi.offline.value = false
+                            pendingSave?.let { data ->
+                                editScope.launch {
+                                    try {
+                                        application.patientRepository.updatePatient(
+                                            patientId = editPatientId,
+                                            emergencyContactName = data.emergencyContactName,
+                                            name = data.name,
+                                            age = data.age,
+                                            emergencyContact = data.emergencyContact,
+                                            gender = data.gender,
+                                            medicalNotes = data.medicalNotes
+                                        )
+                                        navController.popBackStack()
+                                    } catch (exception: CancellationException) {
+                                        throw exception
+                                    } catch (exception: Exception) {
+                                        BackendApi.offline.value = true
+                                    }
+                                }
+                            }
+                        },
+                        onUseDummy = {
+                            BackendApi.offline.value = false
+                            navController.popBackStack()
+                        }
+                    )
+                }
+
+                val loadedForm = editFormData
+                if (loadedForm != null) {
+                    EditPatientProfileScreen(
+                        initialData = loadedForm,
+                        onBackClick = { navController.popBackStack() },
+                        onSave = { updatedData ->
+                            pendingSave = updatedData
+                            editScope.launch {
+                                try {
+                                    application.patientRepository.updatePatient(
+                                        patientId = editPatientId,
+                                        emergencyContactName = updatedData.emergencyContactName,
+                                        name = updatedData.name,
+                                        age = updatedData.age,
+                                        emergencyContact = updatedData.emergencyContact,
+                                        gender = updatedData.gender,
+                                        medicalNotes = updatedData.medicalNotes
+                                    )
+                                    navController.popBackStack()
+                                } catch (exception: CancellationException) {
+                                    throw exception
+                                } catch (exception: Exception) {
+                                    BackendApi.offline.value = true
+                                }
+                            }
+                        }
+                    )
+                }
             }
 
             composable(NavRoute.CaregiverShared.route) {
@@ -648,54 +813,46 @@ private fun MedTrackGraph(
                 )
             }
         } else {
-            // Rute Verifikasi Umur Pasien
-            composable(NavRoute.PatientVerifyAge.route) {
-                val model: PatientLoginViewModel = viewModel(
-                    factory = remember(authRepository) {
-                        PatientLoginViewModelFactory(
-                            authRepository = authRepository,
+            composable(NavRoute.PatientShared.route) {
+                // Caregiver yang mengelola pasien ini, dari backend (device binding).
+                val patientSharedUser by authRepository.currentUser.collectAsStateWithLifecycle()
+                var sharedCaregivers by remember(patientSharedUser?.id) {
+                    mutableStateOf<List<CaregiverSearchResult>>(emptyList())
+                }
+                LaunchedEffect(patientSharedUser?.id) {
+                    patientSharedUser?.let { patient ->
+                        sharedCaregivers = PatientAuthApi.getMyCaregivers(
+                            patientId = patient.id,
                             deviceId = application.patientDeviceId
                         )
                     }
-                )
-
-                val state by model.uiState.collectAsStateWithLifecycle()
-
-                PatientVerifyAgeScreen(
-                    onBackClick = {
-                        navController.popBackStack()
-                    },
-                    onVerifySuccess = { age ->
-                        // simpan umur
-                        model.onAgeChanged(age)
-
-                        // kirim kode dan umur ke backend
-                        model.login()
-                    }
-                )
-
-                // menampilkan pesan jika verifikasi gagal.
-                LaunchedEffect(state.loginError) {
-                    state.loginError?.let { message ->
-                        Toast.makeText(
-                            context,
-                            message,
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
                 }
-            }
 
-            composable(NavRoute.PatientShared.route) {
-                PatientSharedScreen(onItemSelected = onPatientTab)
+                PatientSharedScreen(
+                    caregivers = sharedCaregivers,
+                    onItemSelected = onPatientTab
+                )
             }
 
             composable(NavRoute.PatientHome.route) {
                 DashboardLeaveHandler()
 
+                // Obat pasien dari backend (device binding), bukan database lokal.
+                val patientMedsFlow = remember(user.id) {
+                    flow {
+                        emit(
+                            PatientAuthApi.getMyMedications(
+                                patientId = user.id,
+                                deviceId = application.patientDeviceId
+                            )
+                        )
+                    }
+                }
+
                 DashboardRoute(
                     user = user,
                     repository = application.localDataRepository,
+                    remoteSchedules = patientMedsFlow,
                     onItemSelected = onPatientTab
                 )
             }
@@ -708,6 +865,20 @@ private fun MedTrackGraph(
                 )
 
                 val state by model.uiState.collectAsStateWithLifecycle()
+
+                // Profil pasien asli dari backend (device binding, bukan token).
+                val patientUser by authRepository.currentUser.collectAsStateWithLifecycle()
+                var profileData by remember(patientUser?.id) {
+                    mutableStateOf<PatientProfileData?>(null)
+                }
+                LaunchedEffect(patientUser?.id) {
+                    patientUser?.let { patient ->
+                        profileData = PatientAuthApi.getMe(
+                            patientId = patient.id,
+                            deviceId = application.patientDeviceId
+                        )
+                    }
+                }
 
                 // Menampilkan popup konfirmasi logout.
                 if (state.showLogoutDialog) {
@@ -731,6 +902,10 @@ private fun MedTrackGraph(
 
                 PatientProfileScreen(
                     selectedIndex = 2,
+                    patientName = profileData?.name ?: patientUser?.name ?: "Patient",
+                    age = profileData?.age ?: 0,
+                    emergencyContact = profileData?.emergencyContact ?: "",
+                    medicalNotes = profileData?.medicalNotes ?: "",
                     onItemSelected = { index ->
                         if (
                             !state.isLoggingOut &&

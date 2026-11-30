@@ -4,10 +4,13 @@ import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.UserRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -34,6 +37,36 @@ object BackendApi {
     var useDummy: Boolean = false
 
     var token: String? = null
+
+    // Status koneksi backend untuk indikator di header. Di-update heartbeat tiap 5 detik.
+    val online = MutableStateFlow(false)
+
+    // Naik setiap kali data pasien berubah di backend (create/delete),
+    // dipakai layar daftar pasien untuk auto-refresh.
+    val dataVersion = MutableStateFlow(0)
+
+    // Ping /health secara berkala supaya indikator online/offline akurat.
+    fun startHeartbeat(scope: kotlinx.coroutines.CoroutineScope) {
+        scope.launch {
+            while (true) {
+                online.value = ping()
+                delay(5_000)
+            }
+        }
+    }
+
+    private suspend fun ping(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val connection = URL("$BASE_URL/health").openConnection() as HttpURLConnection
+            connection.connectTimeout = 2_000
+            connection.readTimeout = 2_000
+            val status = connection.responseCode
+            connection.disconnect()
+            status in 200..299
+        } catch (exception: Exception) {
+            false
+        }
+    }
 
     // Register caregiver ke backend, lalu langsung login supaya dapat token.
     suspend fun register(
@@ -83,7 +116,10 @@ object BackendApi {
     suspend fun createPatient(
         name: String,
         age: Int,
-        emergencyContact: String?
+        emergencyContact: String?,
+        gender: String,
+        medicalNotes: String,
+        emergencyContactName: String?
     ): String = withContext(Dispatchers.IO) {
         val response = post(
             path = "/patients",
@@ -91,12 +127,93 @@ object BackendApi {
                 put("name", name)
                 put("age", age)
                 emergencyContact?.let { put("emergency_contact", it) }
+                put("gender", gender)
+                put("medical_notes", medicalNotes)
+                emergencyContactName?.let { put("emergency_contact_name", it) }
             },
             authorized = true,
             expectedStatus = 201
         ).jsonObject
 
+        dataVersion.value += 1
         response["id"]!!.jsonPrimitive.content
+    }
+
+    // Satu pasien dari backend (untuk layar detail).
+    suspend fun getPatient(patientId: String): kotlinx.serialization.json.JsonElement? =
+        withContext(Dispatchers.IO) {
+            try {
+                get(path = "/patients/$patientId")
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: IOException) {
+                throw exception
+            } catch (exception: IllegalArgumentException) {
+                null // 404: pasien tidak ada di backend
+            }
+        }
+
+    // Hapus pasien di backend (hanya pembuatnya yang boleh).
+    suspend fun deletePatient(patientId: String) = withContext(Dispatchers.IO) {
+        request(
+            method = "DELETE",
+            path = "/patients/$patientId",
+            body = null,
+            authorized = true
+        )
+        dataVersion.value += 1
+    }
+
+    // Jadwal obat pasien (caregiver): tambah.
+    suspend fun createMedication(
+        patientId: String,
+        name: String,
+        dosage: String?,
+        time: String?
+    ) = withContext(Dispatchers.IO) {
+        request(
+            method = "POST",
+            path = "/patients/$patientId/medications",
+            body = buildJsonObject {
+                put("name", name)
+                dosage?.let { put("dosage", it) }
+                time?.let { put("time", it) }
+            }.toString(),
+            authorized = true
+        )
+        dataVersion.value += 1
+    }
+
+    // Jadwal obat pasien (caregiver): daftar.
+    suspend fun getMedications(patientId: String): kotlinx.serialization.json.JsonArray =
+        withContext(Dispatchers.IO) {
+            get(path = "/patients/$patientId/medications").jsonArray
+        }
+
+    // Ubah pasien di backend (hanya pembuatnya yang boleh).
+    suspend fun updatePatient(
+        patientId: String,
+        name: String,
+        age: Int,
+        emergencyContact: String?,
+        gender: String,
+        medicalNotes: String,
+        emergencyContactName: String?
+    ) = withContext(Dispatchers.IO) {
+        request(
+            method = "PUT",
+            path = "/patients/$patientId",
+            body = buildJsonObject {
+                put("name", name)
+                put("age", age)
+                emergencyContact?.let { put("emergency_contact", it) }
+                put("gender", gender)
+                put("medical_notes", medicalNotes)
+                emergencyContactName?.let { put("emergency_contact_name", it) }
+            }.toString(),
+            authorized = true
+        )
+        dataVersion.value += 1
     }
 
     // Buat kode klaim 6 karakter untuk pasien. Kode mentah hanya muncul sekali.
@@ -119,12 +236,13 @@ object BackendApi {
 
     // Gagal jaringan -> IOException (pemanggil menandai offline).
     // Backend menolak -> IllegalArgumentException dengan detail dari backend.
-    private fun request(
+    // Selalu di Dispatchers.IO: Android melarang network di main thread.
+    internal suspend fun request(
         method: String,
         path: String,
         body: String?,
         authorized: Boolean
-    ): String {
+    ): String = withContext(Dispatchers.IO) {
         val connection = URL("$BASE_URL$path").openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.setRequestProperty("Content-Type", "application/json")
@@ -154,10 +272,10 @@ object BackendApi {
             throw IllegalArgumentException(detail)
         }
 
-        return text
+        text
     }
 
-    private suspend fun post(
+    internal suspend fun post(
         path: String,
         body: kotlinx.serialization.json.JsonObject,
         authorized: Boolean = false,
@@ -177,7 +295,7 @@ object BackendApi {
         return if (text.isBlank()) json.parseToJsonElement("{}") else json.parseToJsonElement(text)
     }
 
-    private suspend fun get(path: String): kotlinx.serialization.json.JsonElement {
+    internal suspend fun get(path: String): kotlinx.serialization.json.JsonElement {
         val text = try {
             request(method = "GET", path = path, body = null, authorized = true)
         } catch (exception: CancellationException) {

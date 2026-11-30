@@ -154,3 +154,23 @@ def decline_connection(connection_id: UUID, me: UUID = Depends(current_user)):
         raise HTTPException(404, "request not found")
 
     return {"status": "declined"}
+
+# Disconnecting an accepted connection. Deletes the row entirely.
+@router.post("/connections/{connection_id}/disconnect")
+def disconnect_connection(connection_id: UUID, me: UUID = Depends(current_user)):
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "delete from connections "
+                "where id = :id and (sender_id = :me or receiver_id = :me) "
+                "and status = 'accepted' "
+                "returning id"
+            ),
+            {"id": connection_id, "me": me},
+        ).first()
+        conn.commit()
+
+    if not row:
+        raise HTTPException(404, "connection not found")
+
+    return {"status": "disconnected"}

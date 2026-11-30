@@ -6,7 +6,10 @@ import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.repository.LocalReminderRepository
 import com.example.medtrack.repository.ReminderRepository
 import android.app.Application
+import com.example.medtrack.repository.BackendApi
+import com.example.medtrack.repository.BackendPatientRepository
 import com.example.medtrack.repository.FakeAuthRepository
+import com.example.medtrack.repository.BackendSharingRepository
 import com.example.medtrack.repository.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,27 +67,37 @@ class MedTrackApplication : Application() {
     }
 
     val patientRepository: PatientRepository by lazy {
-        LocalPatientRepository(
+        // Backend asli dulu (Supabase); backend mati -> fallback ke data lokal.
+        val local = LocalPatientRepository(
             database = database,
             currentUser = authRepository.currentUser
         )
+        BackendPatientRepository(fallback = local)
     }
 
     val sharingRepository: SharingRepository by lazy {
-        com.example.medtrack.repository.FakeSharingRepository()
+        // Backend asli dulu; backend mati -> fallback ke data dummy (popup offline).
+        BackendSharingRepository()
     }
 
     val patientDeviceId: String by lazy {
-        Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ANDROID_ID
-        )?.takeIf { it.isNotBlank() }
-            ?: error("Android device ID is unavailable.")
+        // ANDROID_ID bisa berubah (wipe/update); identitas perangkat pasien
+        // pakai UUID yang disimpan sekali dan dipakai terus.
+        val prefs = getSharedPreferences("patient_device", MODE_PRIVATE)
+        prefs.getString("device_id", null)
+            ?: java.util.UUID.randomUUID().toString().also { id ->
+                prefs.edit().putString("device_id", id).apply()
+            }
     }
 
     override fun onCreate() {
         super.onCreate()
 
+        // Pastikan identitas perangkat pasien sudah ada sejak start.
+        patientDeviceId
+
+        // Indikator online/offline di header butuh status backend real-time.
+        BackendApi.startHeartbeat(applicationScope)
         startReminderPlatform()
 
         if (BuildConfig.DEBUG) {

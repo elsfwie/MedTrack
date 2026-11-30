@@ -18,6 +18,9 @@ class PatientIn(BaseModel):
     name: str
     age: int
     emergency_contact: str | None = None
+    gender: str = "Not specified"
+    medical_notes: str = ""
+    emergency_contact_name: str | None = None
 
 
 class ShareIn(BaseModel):
@@ -29,7 +32,8 @@ def list_patients(me: UUID = Depends(current_user)):
     with engine.connect() as conn:
         rows = conn.execute(
             text(
-                "select p.id, p.name, p.age, p.emergency_contact, c.name "
+                "select p.id, p.name, p.age, p.emergency_contact, c.name, "
+                "p.gender, p.medical_notes, p.emergency_contact_name "
                 "from patients p "
                 "left join shared_patients s "
                 "on s.patient_id = p.id and s.caregiver_id = :me and s.revoked_at is null "
@@ -47,9 +51,41 @@ def list_patients(me: UUID = Depends(current_user)):
             "age": r[2],
             "emergency_contact": r[3],
             "shared_by": r[4],
+            "gender": r[5],
+            "medical_notes": r[6],
+            "emergency_contact_name": r[7],
         }
         for r in rows
     ]
+
+# Single patient (logged in). Owner or shared caregiver.
+@router.get("/patients/{patient_id}")
+def get_patient(patient_id: UUID, me: UUID = Depends(current_user)):
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "select p.id, p.name, p.age, p.emergency_contact, p.gender, "
+                "p.medical_notes, p.emergency_contact_name "
+                "from patients p "
+                "left join shared_patients s "
+                "on s.patient_id = p.id and s.caregiver_id = :me and s.revoked_at is null "
+                "where p.id = :id and (p.created_by = :me or s.caregiver_id = :me)"
+            ),
+            {"id": patient_id, "me": me},
+        ).first()
+
+    if not row:
+        raise HTTPException(404, "patient not found")
+
+    return {
+        "id": str(row[0]),
+        "name": row[1],
+        "age": row[2],
+        "emergency_contact": row[3],
+        "gender": row[4],
+        "medical_notes": row[5],
+        "emergency_contact_name": row[6],
+    }
 
 # Add patients (logged in). Creates new patient in the database.
 @router.post("/patients", status_code=201)
@@ -61,14 +97,19 @@ def add_patient(data: PatientIn, me: UUID = Depends(current_user)):
     with engine.connect() as conn:
         row = conn.execute(
             text(
-                "insert into patients (name, age, emergency_contact, created_by) "
-                "values (:name, :age, :emergency_contact, :me) returning id"
+                "insert into patients (name, age, emergency_contact, created_by, "
+                "gender, medical_notes, emergency_contact_name) "
+                "values (:name, :age, :emergency_contact, :me, "
+                ":gender, :medical_notes, :emergency_contact_name) returning id"
             ),
             {
                 "name": name,
                 "age": data.age,
                 "emergency_contact": data.emergency_contact,
                 "me": me,
+                "gender": data.gender,
+                "medical_notes": data.medical_notes,
+                "emergency_contact_name": data.emergency_contact_name,
             },
         ).first()
         conn.commit()
@@ -91,7 +132,9 @@ def edit_patient(patient_id: UUID, data: PatientIn, me: UUID = Depends(current_u
         row = conn.execute(
             text(
                 "update patients set name = :name, age = :age, "
-                "emergency_contact = :emergency_contact, updated_at = now() "
+                "emergency_contact = :emergency_contact, gender = :gender, "
+                "medical_notes = :medical_notes, "
+                "emergency_contact_name = :emergency_contact_name, updated_at = now() "
                 "where id = :id and created_by = :me returning id"
             ),
             {
@@ -100,6 +143,9 @@ def edit_patient(patient_id: UUID, data: PatientIn, me: UUID = Depends(current_u
                 "name": name,
                 "age": data.age,
                 "emergency_contact": data.emergency_contact,
+                "gender": data.gender,
+                "medical_notes": data.medical_notes,
+                "emergency_contact_name": data.emergency_contact_name,
             },
         ).first()
         conn.commit()
@@ -108,6 +154,24 @@ def edit_patient(patient_id: UUID, data: PatientIn, me: UUID = Depends(current_u
         raise HTTPException(404, "patient not found")
 
     return {"id": str(row[0]), "name": name, "age": data.age}
+
+# Delete patients (logged in). Only the original creator can delete their patient.
+@router.delete("/patients/{patient_id}")
+def delete_patient(patient_id: UUID, me: UUID = Depends(current_user)):
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "delete from patients "
+                "where id = :id and created_by = :me returning id"
+            ),
+            {"id": patient_id, "me": me},
+        ).first()
+        conn.commit()
+
+    if not row:
+        raise HTTPException(404, "patient not found")
+
+    return {"status": "deleted"}
 
 # Generates claim code for patient (logged in). Generates a 6 characther code. Hasehs it and saves into token. No expiry.
 @router.post("/patients/{patient_id}/code")

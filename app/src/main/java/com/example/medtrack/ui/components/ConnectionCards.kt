@@ -40,7 +40,7 @@ private val tertiaryColor = Color(0xFF0C3740)
 private val searchBackground = Color(0xFFE2F5F5)
 
 @Composable
-private fun ConnectionAvatar(name: String) {
+fun ConnectionAvatar(name: String) {
     Box(
         modifier = Modifier
             .size(52.dp)

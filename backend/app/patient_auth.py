@@ -83,12 +83,32 @@ def claim_patient(data: ClaimIn):
     }
 
 
+# Daftar caregiver yang mengelola pasien ini (device binding).
+@router.get("/patient/caregivers")
+def patient_caregivers(patient_id: UUID = Depends(current_patient)):
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "select distinct c.id, c.name, c.email "
+                "from shared_patients sp "
+                "left join caregivers c on c.id = sp.shared_by "
+                "where sp.patient_id = :pid and sp.revoked_at is null"
+            ),
+            {"pid": patient_id},
+        ).fetchall()
+
+    return [
+        {"id": str(r[0]), "name": r[1], "email": r[2]}
+        for r in rows
+    ]
+
+
 # profile screen on the patient side
 @router.get("/patient/me")
 def patient_me(patient_id: UUID = Depends(current_patient)):
     with engine.connect() as conn:
         row = conn.execute(
-            text("select id, name, age, emergency_contact from patients where id = :id"),
+            text("select id, name, age, emergency_contact, medical_notes from patients where id = :id"),
             {"id": patient_id},
         ).first()
 
@@ -100,4 +120,5 @@ def patient_me(patient_id: UUID = Depends(current_patient)):
         "name": row[1],
         "age": row[2],
         "emergency_contact": row[3],
+        "medical_notes": row[4],
     }

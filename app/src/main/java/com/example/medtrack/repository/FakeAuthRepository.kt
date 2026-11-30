@@ -68,6 +68,9 @@ class FakeAuthRepository(
 
         applicationScope.launch {
             try {
+                // Kembalikan juga token backend supaya panggilan sharing/pasien
+                // tetap punya akses setelah app direstart.
+                BackendApi.token = sessionStore.readToken()
                 publish(sessionStore.read())
             } catch (exception: CancellationException) {
                 throw exception
@@ -101,6 +104,7 @@ class FakeAuthRepository(
         // Pergantian navigation dapat membatalkan ViewModel pemanggil.
         withContext(NonCancellable) {
             sessionStore.save(user)
+            sessionStore.saveToken(BackendApi.token)
             afterSave()
             publish(user)
         }

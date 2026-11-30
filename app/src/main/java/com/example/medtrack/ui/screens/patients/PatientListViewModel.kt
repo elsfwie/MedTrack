@@ -3,6 +3,7 @@ package com.example.medtrack.ui.screens.patients
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.PatientRepository
 import com.example.medtrack.repository.SharingRepository
 import kotlinx.coroutines.CancellationException
@@ -69,6 +70,13 @@ class PatientListViewModel(
 
     init {
         refreshSharedPatients()
+
+        // Pasien dibuat/dihapus di backend -> daftar otomatis memuat ulang.
+        viewModelScope.launch {
+            BackendApi.dataVersion.collect {
+                refreshSharedPatients()
+            }
+        }
     }
 
     fun refreshSharedPatients() {
@@ -77,8 +85,10 @@ class PatientListViewModel(
             errorMessage.value = null
 
             try {
+                // Hanya pasien milik caregiver lain; pasien sendiri lewat repository.
                 sharedPatients.value = sharingRepository
                     .getAccessiblePatients()
+                    .filter { it.sharedBy != null }
                     .map { it.toPatientListItem() }
             } catch (exception: CancellationException) {
                 throw exception

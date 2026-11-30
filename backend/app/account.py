@@ -69,6 +69,18 @@ def register(data: RegisterIn):
     # profile row keys off the supabase user id (some projects wrap it in "user", some return it flat)
     body = r.json()
     user = body["user"] if isinstance(body.get("user"), dict) else body
+
+    # Supabase blocks login until the email is confirmed. Demo app, fake emails:
+    # confirm immediately via the admin API so register -> login works instantly.
+    confirm = requests.put(
+        f"{SUPABASE_URL}/auth/v1/admin/users/{user['id']}",
+        headers=HEADERS,
+        json={"email_confirm": True},
+        timeout=15,
+    )
+    if confirm.status_code >= 400:
+        raise HTTPException(500, "account created but could not be confirmed, try logging in later")
+
     with engine.connect() as conn:
         row = conn.execute(
             text(

@@ -8,6 +8,7 @@ import com.example.medtrack.model.MedicationSchedule
 import com.example.medtrack.repository.LocalDataRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -30,7 +31,9 @@ data class DashboardUiState(
 class DashboardViewModel(
     private val user: AuthUser,
     private val repository: LocalDataRepository,
-    private val savedStateHandle: SavedStateHandle
+    private val savedStateHandle: SavedStateHandle,
+    // Pasien: daftar obat dari backend (device binding), bukan database lokal.
+    private val remoteSchedules: Flow<List<MedicationSchedule>>? = null
 ) : ViewModel() {
 
     private val selectedEpochDay = savedStateHandle.getStateFlow(
@@ -42,7 +45,10 @@ class DashboardViewModel(
         selectedEpochDay.flatMapLatest { epochDay ->
             val date = LocalDate.ofEpochDay(epochDay)
 
-            repository.observeSchedules(user, date)
+            val scheduleFlow: Flow<List<MedicationSchedule>> =
+                remoteSchedules ?: repository.observeSchedules(user, date)
+
+            scheduleFlow
                 .map { medications ->
                     DashboardUiState(
                         date = date,

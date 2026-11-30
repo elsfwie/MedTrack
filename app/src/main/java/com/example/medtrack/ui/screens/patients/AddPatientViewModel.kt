@@ -161,37 +161,10 @@ class AddPatientViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
 
-            // Backend asli dulu supaya pasien punya kode klaim. Kalau backend mati,
-            // popup offline muncul di layar dan pasien BELUM disimpan di mana pun
-            // (tidak ada risiko dobel saat "Try again"). "Use Dummy" lanjut tanpa backend.
-            var backendCode: String? = null
-            var backendId: String? = null
-            if (!BackendApi.useDummy && BackendApi.token != null) {
-                try {
-                    val backendIdResult = BackendApi.createPatient(
-                        name = cleanName,
-                        age = parsedAge,
-                        emergencyContact = "${current.countryCode} ${current.phoneNumber}"
-                    )
-                    backendId = backendIdResult
-                    backendCode = BackendApi.makeCode(backendIdResult)
-                } catch (exception: CancellationException) {
-                    throw exception
-                } catch (exception: IOException) {
-                    BackendApi.offline.value = true
-                    _uiState.update { it.copy(isSaving = false) }
-                    return@launch
-                } catch (exception: Exception) {
-                    _uiState.update {
-                        it.copy(
-                            isSaving = false,
-                            errorMessage = "Pasien gagal disimpan. Coba lagi."
-                        )
-                    }
-                    return@launch
-                }
-            }
-
+            // Repository sekarang membuat pasien langsung di backend (Supabase).
+            // Backend mati -> popup offline muncul di layar dan pasien BELUM
+            // tersimpan di mana pun (tidak ada risiko dobel saat "Try again").
+            // "Use Dummy" lanjut menyimpan ke database lokal seperti dulu.
             try {
                 val savedPatient = repository.addPatient(
                     name = cleanName,
@@ -202,14 +175,18 @@ class AddPatientViewModel(
                     medicalNotes = current.medicalNotes.trim()
                 )
 
-                // Simpan id backend supaya detail pasien bisa menampilkan kode lagi.
-                if (backendId != null) {
+                // Kode klaim dibuat untuk pasien yang ada di backend.
+                var backendCode: String? = null
+                val backendId = savedPatient.backendId
+                if (backendId != null && !BackendApi.useDummy && BackendApi.token != null) {
                     try {
-                        repository.attachBackendId(savedPatient.id, backendId!!)
+                        backendCode = BackendApi.makeCode(backendId)
                     } catch (exception: CancellationException) {
                         throw exception
+                    } catch (exception: IOException) {
+                        BackendApi.offline.value = true
                     } catch (exception: Exception) {
-                        // pasien tetap tersimpan, hanya link ke backend yang gagal
+                        // pasien sudah tersimpan, hanya kode klaim yang gagal dibuat
                     }
                 }
 

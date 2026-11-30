@@ -12,11 +12,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.example.medtrack.navigation.MedTrackNavigation
+import com.example.medtrack.ui.components.StatusDot
 import com.example.medtrack.reminder.platform.ReminderIntents
 import com.example.medtrack.reminder.platform.ReminderOpenRequest
 import com.example.medtrack.reminder.platform.ReminderWork
@@ -55,7 +60,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MedTrackTheme {
-                MedTrackNavigation()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MedTrackNavigation()
+
+                    // Indikator backend, melayang di kanan atas di semua layar.
+                    StatusDot(
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                }
             }
         }
     }

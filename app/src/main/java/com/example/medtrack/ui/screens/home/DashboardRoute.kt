@@ -22,6 +22,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
+import kotlinx.coroutines.flow.Flow
 import com.example.medtrack.model.UserRole
 import com.example.medtrack.repository.LocalDataRepository
 
@@ -29,7 +30,9 @@ import com.example.medtrack.repository.LocalDataRepository
 fun DashboardRoute(
     user: AuthUser,
     repository: LocalDataRepository,
-    onItemSelected: (Int) -> Unit
+    onItemSelected: (Int) -> Unit,
+    // Pasien: sumber data dari backend, bukan database lokal.
+    remoteSchedules: Flow<List<MedicationSchedule>>? = null
 ) {
     val factory = remember(user.id, repository) {
         viewModelFactory {
@@ -37,7 +40,8 @@ fun DashboardRoute(
                 DashboardViewModel(
                     user = user,
                     repository = repository,
-                    savedStateHandle = createSavedStateHandle()
+                    savedStateHandle = createSavedStateHandle(),
+                    remoteSchedules = remoteSchedules
                 )
             }
         }

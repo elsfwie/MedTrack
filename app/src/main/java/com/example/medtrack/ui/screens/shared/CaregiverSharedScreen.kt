@@ -32,8 +32,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.medtrack.R
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.ui.components.CaregiverBottomNavigationBar
 import com.example.medtrack.ui.components.Header
+import com.example.medtrack.ui.components.OfflinePopup
 import com.example.medtrack.ui.theme.MedTrackTheme
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,6 +58,22 @@ fun CaregiverSharedScreen(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SharingTab.CAREGIVER) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
+
+    // Popup offline: backend tidak jalan -> coba lagi (reload) atau pakai data dummy.
+    val backendOffline by BackendApi.offline.collectAsState()
+    if (backendOffline) {
+        OfflinePopup(
+            onRetry = {
+                BackendApi.offline.value = false
+                onRefresh()
+            },
+            onUseDummy = {
+                BackendApi.useDummy = true
+                BackendApi.offline.value = false
+                onRefresh()
+            }
+        )
+    }
 
     val primaryColor = Color(0xFF568189)
     val secondaryColor = Color(0xFFD5F3F3)

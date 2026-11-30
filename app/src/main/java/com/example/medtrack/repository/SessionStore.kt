@@ -22,6 +22,7 @@ class SessionStore(context: Context) {
     private val roleKey = stringPreferencesKey("role")
     private val emailKey = stringPreferencesKey("login_email")
     private val nameKey = stringPreferencesKey("user_name")
+    private val tokenKey = stringPreferencesKey("backend_token")
 
     suspend fun read(): AuthUser? {
         val preferences = dataStore.data.first()
@@ -66,6 +67,21 @@ class SessionStore(context: Context) {
                 preferences[nameKey] = name
             }
         }
+    }
+
+    suspend fun saveToken(token: String?) {
+        dataStore.edit { preferences ->
+            if (token.isNullOrBlank()) {
+                preferences.remove(tokenKey)
+            } else {
+                preferences[tokenKey] = token
+            }
+        }
+    }
+
+    suspend fun readToken(): String? {
+        val preferences = dataStore.data.first()
+        return preferences[tokenKey]?.takeIf { it.isNotBlank() }
     }
 
     suspend fun clear() {
