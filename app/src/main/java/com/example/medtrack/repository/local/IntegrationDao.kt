@@ -97,6 +97,19 @@ interface IntegrationDao {
         me: String
     ): Int
 
+    @Query(
+        """
+    DELETE FROM caregiver_connections
+    WHERE id = :id
+    AND status = 'ACCEPTED'
+    AND (fromId = :me OR toId = :me)
+    """
+    )
+    suspend fun disconnect(
+        id: String,
+        me: String
+    ): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertShare(
         value: PatientShareEntity
