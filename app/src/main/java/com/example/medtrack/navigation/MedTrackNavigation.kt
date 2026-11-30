@@ -328,17 +328,6 @@ private fun MedTrackGraph(
                         navController.popBackStack()
                     }
                 )
-
-                // jika sudah memasukkan token, ke verify age
-                LaunchedEffect(state.showAgeDialog) {
-                    if (state.showAgeDialog) {
-                        navController.navigate(
-                            NavRoute.PatientVerifyAge.route
-                        ) {
-                            launchSingleTop = true
-                        }
-                    }
-                }
             }
 
             // Rute Verifikasi Umur Pasien (dijalankan saat masih logged out:

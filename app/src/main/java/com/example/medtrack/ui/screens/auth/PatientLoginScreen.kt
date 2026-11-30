@@ -52,6 +52,71 @@ fun PatientLoginScreen(
     val code = uiState.code
     val errorMessage = uiState.codeError ?: uiState.loginError
     val canInteract = !uiState.isLoading && !uiState.isLoggedIn
+    if (uiState.showAgeDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isLoading) {
+                    onDialogDismissed()
+                }
+            },
+            title = {
+                Text("Verifikasi umur pasien")
+            },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = uiState.age,
+                        onValueChange = onAgeChanged,
+                        label = {
+                            Text("Umur")
+                        },
+                        enabled = !uiState.isLoading,
+                        singleLine = true,
+                        isError = uiState.ageError != null,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number
+                        )
+                    )
+
+                    uiState.ageError?.let { message ->
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    uiState.loginError?.let { message ->
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !uiState.isLoading,
+                    onClick = onLoginClick
+                ) {
+                    Text(
+                        if (uiState.isLoading) {
+                            "Memverifikasi..."
+                        } else {
+                            "Verifikasi"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isLoading,
+                    onClick = onDialogDismissed
+                ) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
 
     val placeholderColor = Color(0xFF95AAAA)
     val inputBackgroundColor = MaterialTheme.colorScheme.secondary
