@@ -144,6 +144,15 @@ class LocalPatientRepository(
         }
     }
 
+    override suspend fun attachBackendId(patientId: String, backendId: String) {
+        val caregiver = requireCaregiver()
+        patientDao.attachBackendId(
+            caregiverId = caregiver.id,
+            patientId = patientId,
+            backendId = backendId
+        )
+    }
+
     private fun requireCaregiver(): AuthUser {
         val user = checkNotNull(currentUser.value) {
             "Silakan login terlebih dahulu."
@@ -187,7 +196,8 @@ class LocalPatientRepository(
             emergencyContact = emergencyContact,
             gender = gender,
             medicalNotes = medicalNotes,
-            emergencyContactName = emergencyContactName
+            emergencyContactName = emergencyContactName,
+            backendId = backendId
         )
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,7 +49,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.medtrack.R
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.ui.components.Header
+import com.example.medtrack.ui.components.OfflinePopup
 import com.example.medtrack.ui.components.ShareCodeDialog
 import com.example.medtrack.ui.theme.MedTrackTheme
 
@@ -87,7 +90,10 @@ fun PatientDetailsScreen(
     onEditProfileClick: () -> Unit = {},
     onShareCodeClick: () -> Unit = {},
     onAddScheduleClick: () -> Unit = {},
-    onScheduleClick: (PatientScheduleItem) -> Unit = {}
+    onScheduleClick: (PatientScheduleItem) -> Unit = {},
+    // kode klaim asli dari backend; null kalau pasien belum punya kode
+    claimCode: String? = null,
+    onRetryClaimCode: () -> Unit = {}
 ) {
     var showShareDialog by rememberSaveable { mutableStateOf(false) }
     val hasSchedule = schedules.isNotEmpty()
@@ -344,8 +350,22 @@ fun PatientDetailsScreen(
     }
     if (showShareDialog) {
         ShareCodeDialog(
-            patientCode = "425192", // Nanti diganti dengan token dari backend
+            patientCode = claimCode ?: "-", // kode asli dari backend; "-" kalau pasien belum punya kode
             onDismiss = { showShareDialog = false }
+        )
+    }
+
+    // Popup offline: backend tidak jalan saat mengambil kode -> coba lagi atau lewati.
+    val backendOffline by BackendApi.offline.collectAsState()
+    if (backendOffline) {
+        OfflinePopup(
+            onRetry = {
+                BackendApi.offline.value = false
+                onRetryClaimCode()
+            },
+            onUseDummy = {
+                BackendApi.offline.value = false
+            }
         )
     }
 }

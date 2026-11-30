@@ -66,6 +66,7 @@ import com.example.medtrack.ui.screens.patients.ConnectedCaregiver
 import com.example.medtrack.ui.screens.patients.EditPatientProfileScreen
 import com.example.medtrack.ui.screens.patients.PatientDetailsData
 import com.example.medtrack.ui.screens.patients.PatientDetailsScreen
+import com.example.medtrack.ui.screens.patients.PatientDetailViewModel
 import com.example.medtrack.ui.screens.patients.PatientFormData
 import com.example.medtrack.ui.screens.patients.PatientListViewModel
 import com.example.medtrack.ui.screens.patients.PatientVerifyAgeScreen
@@ -467,17 +468,31 @@ private fun MedTrackGraph(
                 val patientId = backStackEntry.arguments?.getString("patientId")
                 val currentPatientId = patientId ?: ""
 
-                // Data dummy (Nanti diambil dari ViewModel berdasarkan patientId)
+                // Data pasien asli dari database lokal + kode klaim dari backend.
+                val detailModel: PatientDetailViewModel = viewModel(
+                    key = currentPatientId,
+                    factory = remember(application.patientRepository, currentPatientId) {
+                        PatientDetailViewModel.Factory(
+                            patientId = currentPatientId,
+                            repository = application.patientRepository
+                        )
+                    }
+                )
+                val detailState by detailModel.uiState.collectAsStateWithLifecycle()
+
+                val loadedPatient = detailState.patient
                 PatientDetailsScreen(
                     patient = PatientDetailsData(
-                        name = "Anna",
-                        gender = "Female",
-                        age = 79,
-                        emergencyContactName = "Jane Doe",
-                        emergencyContactNumber = "0812-3451-6382",
-                        medicalNotes = "has a seafood allergy—specifically to shrimp—and I cannot take any medication that contains amoxicillin. Also allergic to peanuts and dust."
+                        name = loadedPatient?.name.orEmpty(),
+                        gender = loadedPatient?.gender.orEmpty(),
+                        age = loadedPatient?.age ?: 0,
+                        emergencyContactName = loadedPatient?.emergencyContactName.orEmpty(),
+                        emergencyContactNumber = loadedPatient?.emergencyContact.orEmpty(),
+                        medicalNotes = loadedPatient?.medicalNotes.orEmpty()
                     ),
                     schedules = patientSchedules[currentPatientId].orEmpty(),
+                    claimCode = detailState.claimCode,
+                    onRetryClaimCode = detailModel::loadClaimCode,
                     onBackClick = { navController.popBackStack() },
                     onEditProfileClick = {
                         navController.navigate(NavRoute.EditPatientProfile.createRoute(currentPatientId))

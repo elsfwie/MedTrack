@@ -55,4 +55,17 @@ object DatabaseMigrations {
         }
     }
 
+    // backendId: id pasien versi backend, untuk mengambil kode klaim di detail pasien.
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+            ALTER TABLE patients
+            ADD COLUMN backendId TEXT
+            """.trimIndent()
+            )
+        }
+    }
+
 }

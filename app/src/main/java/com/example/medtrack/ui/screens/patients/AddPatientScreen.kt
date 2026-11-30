@@ -27,7 +27,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.medtrack.R
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.ui.components.Header
+import com.example.medtrack.ui.components.OfflinePopup
+import com.example.medtrack.ui.components.ShareCodeDialog
 import com.example.medtrack.ui.theme.MedTrackTheme
 import com.example.medtrack.validation.AuthValidator
 
@@ -71,6 +74,31 @@ fun AddPatientScreen(
 
     val maxLocalPhoneDigits =
         AuthValidator.maxLocalPhoneDigits(selectedCountry.code)
+
+    // Popup offline: backend tidak jalan -> coba lagi atau pakai data dummy.
+    val backendOffline by BackendApi.offline.collectAsState()
+    if (backendOffline) {
+        OfflinePopup(
+            onRetry = {
+                BackendApi.offline.value = false
+                onAddPatient()
+            },
+            onUseDummy = {
+                BackendApi.useDummy = true
+                BackendApi.offline.value = false
+                onAddPatient()
+            }
+        )
+    }
+
+    // Kode klaim pasien dari backend, tampil sekali setelah pasien dibuat.
+    var codeShown by rememberSaveable { mutableStateOf(true) }
+    if (uiState.claimCode != null && codeShown) {
+        ShareCodeDialog(
+            patientCode = uiState.claimCode!!,
+            onDismiss = { codeShown = false }
+        )
+    }
 
     Scaffold(
         topBar = {

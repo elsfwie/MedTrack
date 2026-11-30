@@ -68,4 +68,17 @@ interface PatientDao {
         caregiverId: String,
         patientId: String
     ): Int
+
+    @Query(
+        """
+        UPDATE patients
+        SET backendId = :backendId
+        WHERE id = :patientId AND createdBy = :caregiverId
+        """
+    )
+    suspend fun attachBackendId(
+        caregiverId: String,
+        patientId: String,
+        backendId: String
+    ): Int
 }

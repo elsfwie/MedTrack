@@ -130,18 +130,51 @@ def make_patient_code(patient_id: UUID, me: UUID = Depends(current_user)):
         code = secrets.token_hex(3).upper()
         conn.execute(
             text(
-                "insert into tokens (token_hash, patient_id, created_by) "
-                "values (:token_hash, :patient_id, :me)"
+                "insert into tokens (token_hash, patient_id, created_by, code) "
+                "values (:token_hash, :patient_id, :me, :code)"
             ),
             {
                 "token_hash": hashlib.sha256(code.encode()).hexdigest(),
                 "patient_id": patient_id,
                 "me": me,
+                # plaintext kept so the caregiver can view the code again (age still guards the claim)
+                "code": code,
             },
         )
         conn.commit()
 
     return {"code": code}
+
+# Show the stored claim code for a patient (logged in). Returns the latest code.
+@router.get("/patients/{patient_id}/code")
+def get_patient_code(patient_id: UUID, me: UUID = Depends(current_user)):
+    with engine.connect() as conn:
+        access = conn.execute(
+            text(
+                "select 1 from patients p "
+                "left join shared_patients s "
+                "on s.patient_id = p.id and s.caregiver_id = :me and s.revoked_at is null "
+                "where p.id = :id and (p.created_by = :me or s.caregiver_id = :me)"
+            ),
+            {"id": patient_id, "me": me},
+        ).first()
+
+        if not access:
+            raise HTTPException(404, "patient not found")
+
+        row = conn.execute(
+            text(
+                "select code from tokens "
+                "where patient_id = :id and code is not null "
+                "order by created_at desc limit 1"
+            ),
+            {"id": patient_id},
+        ).first()
+
+    if not row:
+        raise HTTPException(404, "no active code for this patient")
+
+    return {"code": row[0]}
 
 # Share an existing patient to another caregiver. With validation.
 @router.post("/patients/{patient_id}/share")

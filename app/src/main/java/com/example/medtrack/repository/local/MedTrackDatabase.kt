@@ -12,7 +12,7 @@ import com.example.medtrack.model.UserProfile
         MedicationSchedule::class,
         PatientEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class MedTrackDatabase : RoomDatabase() {
