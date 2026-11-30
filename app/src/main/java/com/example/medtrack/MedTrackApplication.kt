@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
@@ -106,6 +107,61 @@ class MedTrackApplication : Application() {
     }
 
 
+
+    // Jembatan: jadwal obat dari backend ditulis ke penyimpanan lokal Hana,
+    // supaya alarm engine (LocalPatientScheduleRepository/Worker) melihatnya.
+    // Hanya upsert; jadwal yang dihapus di backend tetap berbunyi sampai dihapus manual.
+    suspend fun syncAlarmSchedules(
+        patientId: String,
+        patientName: String,
+        backendMeds: List<com.example.medtrack.model.MedicationSchedule>
+    ) {
+        val dao = database.integrationDao()
+
+        // patient_schedules punya foreign key ke patients; pasien dari backend
+        // belum ada di tabel lokal, jadi buat baris induknya dulu.
+        if (database.patientDao().getPatient(patientId, patientId) == null) {
+            database.patientDao().insertPatient(
+                com.example.medtrack.repository.local.PatientEntity(
+                    id = patientId,
+                    createdBy = patientId,
+                    name = patientName,
+                    age = 0,
+                    emergencyContact = null
+                )
+            )
+        }
+
+        val existing = dao.observeSchedules(patientId).first().associateBy { it.id }
+
+        for (med in backendMeds) {
+            val time = med.time.split(":").take(2).joinToString(":")
+            val local = existing[med.id]
+            val content = listOf(med.medicineName, med.dose, time).joinToString("|")
+            val unchanged = local != null && listOf(
+                local.medicineName,
+                local.dose,
+                local.timesCsv
+            ).joinToString("|") == content
+
+            if (unchanged) continue
+
+            val entity = com.example.medtrack.repository.local.PatientScheduleEntity(
+                id = med.id,
+                patientId = patientId,
+                revision = java.util.UUID.randomUUID().toString(),
+                medicineName = med.medicineName,
+                dose = med.dose,
+                dosageForm = "",
+                daysCsv = "1,2,3,4,5,6,7",
+                frequency = 1,
+                timesCsv = time,
+                enabled = true
+            )
+
+            if (local == null) dao.insertSchedule(entity) else dao.updateSchedule(entity)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()

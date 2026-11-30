@@ -829,12 +829,17 @@ private fun MedTrackGraph(
                 // Obat pasien dari backend (device binding), bukan database lokal.
                 val patientMedsFlow = remember(user.id) {
                     flow {
-                        emit(
-                            PatientAuthApi.getMyMedications(
-                                patientId = user.id,
-                                deviceId = application.patientDeviceId
-                            )
+                        val meds = PatientAuthApi.getMyMedications(
+                            patientId = user.id,
+                            deviceId = application.patientDeviceId
                         )
+                        // Jembatan: salin ke penyimpanan lokal Hana supaya alarm melihatnya.
+                        application.syncAlarmSchedules(
+                            patientId = user.id,
+                            patientName = user.name ?: "Patient",
+                            backendMeds = meds
+                        )
+                        emit(meds)
                     }
                 }
 
