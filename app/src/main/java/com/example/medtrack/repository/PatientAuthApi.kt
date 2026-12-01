@@ -22,7 +22,7 @@ import java.time.LocalDate
 // The emulator reaches the PC as 10.0.2.2 (a real phone must use the PC's LAN IP).
 object PatientAuthApi {
 
-    private const val BASE_URL = "http://10.0.2.2:8000"
+    private const val BASE_URL = "http://localhost:8000"
 
     private val json = Json { ignoreUnknownKeys = true }
 

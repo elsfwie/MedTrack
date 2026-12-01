@@ -84,7 +84,7 @@ echo.
 echo Server on http://127.0.0.1:8000   docs at http://127.0.0.1:8000/docs
 echo Press Ctrl+C to stop it.
 echo.
-uvicorn app.main:app --reload
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 :shell
 echo.
