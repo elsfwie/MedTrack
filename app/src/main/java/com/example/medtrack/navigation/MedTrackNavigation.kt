@@ -72,7 +72,6 @@ import com.example.medtrack.ui.screens.home.DashboardRoute
 import com.example.medtrack.ui.screens.notifications.NotificationScreen
 import com.example.medtrack.ui.screens.patients.AddPatientScreen
 import com.example.medtrack.ui.screens.patients.AddPatientViewModel
-import com.example.medtrack.ui.screens.patients.AddScheduleScreen
 import com.example.medtrack.ui.screens.patients.CaregiverPatientsScreen
 import com.example.medtrack.ui.screens.patients.ConnectedCaregiver
 import com.example.medtrack.ui.screens.patients.EditPatientProfileScreen
@@ -586,29 +585,39 @@ private fun MedTrackGraph(
                 )
             }
 
-            // ROUTE ADD SCHEDULE
             composable(
                 route = NavRoute.AddSchedule.route,
                 arguments = listOf(
-                    navArgument("patientId") { type = NavType.StringType }
+                    navArgument("patientId") {
+                        type = NavType.StringType
+                    }
                 )
             ) { entry ->
-                val patientId = entry.arguments?.getString("patientId").orEmpty()
+                val patientId = entry.arguments
+                    ?.getString("patientId")
+                    .orEmpty()
 
                 val factory = remember(patientId) {
                     val repository = ManagedMedicationRepository()
+
                     viewModelFactory {
                         initializer {
-                            AddDailyMedicationViewModel(patientId, repository)
+                            AddDailyMedicationViewModel(
+                                patientId = patientId,
+                                repository = repository
+                            )
                         }
                     }
                 }
 
-                val model: AddDailyMedicationViewModel = viewModel(factory = factory)
+                val model: AddDailyMedicationViewModel =
+                    viewModel(factory = factory)
                 val state by model.state.collectAsStateWithLifecycle()
 
                 LaunchedEffect(state.saved) {
-                    if (state.saved) navController.popBackStack()
+                    if (state.saved) {
+                        navController.popBackStack()
+                    }
                 }
 
                 AddDailyMedicationScreen(
@@ -617,6 +626,7 @@ private fun MedTrackGraph(
                     onBack = { navController.popBackStack() }
                 )
             }
+
 
             // RUTE EDIT PATIENT PROFILE (BARU)
             composable(
@@ -815,20 +825,9 @@ private fun MedTrackGraph(
             composable(NavRoute.PatientHome.route) {
                 DashboardLeaveHandler()
 
-                // Obat pasien dari backend (device binding), bukan database lokal.
-                val patientMedsFlow = remember(user.id) {
+                val patientMedsFlow = remember(user) {
                     flow {
-                        val meds = PatientAuthApi.getMyMedications(
-                            patientId = user.id,
-                            deviceId = application.patientDeviceId
-                        )
-                        // Jembatan: salin ke penyimpanan lokal Hana supaya alarm melihatnya.
-                        application.syncAlarmSchedules(
-                            patientId = user.id,
-                            patientName = user.name ?: "Patient",
-                            backendMeds = meds
-                        )
-                        emit(meds)
+                        emit(application.patientAlarmSchedules.refresh(user))
                     }
                 }
 
@@ -839,6 +838,7 @@ private fun MedTrackGraph(
                     onItemSelected = onPatientTab
                 )
             }
+
 
             composable(NavRoute.PatientProfile.route) {
                 val model: SessionViewModel = viewModel(

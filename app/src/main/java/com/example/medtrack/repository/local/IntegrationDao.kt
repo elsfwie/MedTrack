@@ -231,6 +231,19 @@ interface IntegrationDao {
 
     @Query(
         """
+        UPDATE alarm_occurrences
+        SET triggerAtMillis = :triggerAtMillis
+        WHERE id = :id
+          AND state = 'SCHEDULED'
+          AND triggerAtMillis != :triggerAtMillis
+        """
+    )
+    suspend fun updatePendingTrigger(
+        id: String,
+        triggerAtMillis: Long
+    )
+    @Query(
+        """
         DELETE FROM alarm_occurrences
         WHERE NOT EXISTS (
             SELECT 1 FROM patient_schedules s

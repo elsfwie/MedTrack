@@ -3,7 +3,9 @@ package com.example.medtrack.ui.screens.patients
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +41,7 @@ class AddDailyMedicationViewModel(
     private val patientId: String,
     private val repository: ManagedMedicationRepository
 ) : ViewModel() {
+
     private val mutableState = MutableStateFlow(AddDailyMedicationState())
     val state = mutableState.asStateFlow()
 
@@ -46,17 +49,28 @@ class AddDailyMedicationViewModel(
         if (mutableState.value.saving || mutableState.value.saved) return
 
         mutableState.value = AddDailyMedicationState(saving = true)
+
         viewModelScope.launch {
             try {
-                repository.create(patientId, name, dose, time)
+                repository.create(
+                    patientId = patientId,
+                    name = name,
+                    dose = dose,
+                    time = time
+                )
                 mutableState.value = AddDailyMedicationState(saved = true)
             } catch (exception: CancellationException) {
+                mutableState.value = AddDailyMedicationState()
                 throw exception
             } catch (exception: Exception) {
                 val message = when (exception) {
-                    is IOException -> "Koneksi terputus. Periksa daftar jadwal sebelum mencoba lagi."
-                    is IllegalArgumentException, is IllegalStateException -> exception.message
-                    else -> "Jadwal gagal disimpan."
+                    is IOException ->
+                        "Koneksi terputus. Periksa daftar jadwal sebelum mencoba lagi."
+
+                    is IllegalArgumentException,
+                    is IllegalStateException -> exception.message
+
+                    else -> null
                 }
 
                 mutableState.value = AddDailyMedicationState(
@@ -78,11 +92,14 @@ fun AddDailyMedicationScreen(
     var time by rememberSaveable { mutableStateOf("") }
 
     val editable = !state.saving && !state.saved
+
     BackHandler(enabled = state.saving) {}
 
     Column(
         modifier = Modifier
+            .fillMaxSize()
             .safeDrawingPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -91,7 +108,11 @@ fun AddDailyMedicationScreen(
             Text("Kembali")
         }
 
-        Text("Tambah jadwal harian", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = "Tambah jadwal harian",
+            style = MaterialTheme.typography.headlineSmall
+        )
+
         Text("Pengingat berulang setiap hari pada jam yang dipilih.")
 
         OutlinedTextField(
@@ -115,20 +136,23 @@ fun AddDailyMedicationScreen(
         OutlinedTextField(
             value = time,
             onValueChange = { time = it },
-            label = { Text("Jam, HH:mm") },
+            label = { Text("Jam (HH:mm)") },
+            supportingText = { Text("Contoh: 08:30") },
             modifier = Modifier.fillMaxWidth(),
             enabled = editable,
             singleLine = true
         )
 
-        state.error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error)
+        state.error?.let { message ->
+            Text(text = message, color = MaterialTheme.colorScheme.error)
         }
 
         Button(
             onClick = { onSave(name, dose, time) },
             enabled = editable &&
-                    name.isNotBlank() && dose.isNotBlank() && time.isNotBlank()
+                    name.isNotBlank() &&
+                    dose.isNotBlank() &&
+                    time.isNotBlank()
         ) {
             Text(if (state.saving) "Menyimpan…" else "Simpan jadwal")
         }

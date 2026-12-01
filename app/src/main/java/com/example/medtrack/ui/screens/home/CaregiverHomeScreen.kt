@@ -25,9 +25,7 @@ fun CaregiverHomeScreen(
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        topBar = {
-            MedTrackHeader()
-        },
+        topBar = { MedTrackHeader() },
         bottomBar = {
             CaregiverBottomNavigationBar(
                 selectedIndex = 0,

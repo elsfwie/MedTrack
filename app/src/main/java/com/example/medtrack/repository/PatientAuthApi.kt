@@ -1,30 +1,36 @@
 package com.example.medtrack.repository
 
+import com.example.medtrack.BuildConfig
 import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
 import com.example.medtrack.model.UserRole
 import com.example.medtrack.model.sharing.CaregiverSearchResult
 import com.example.medtrack.model.sharing.ConnectionStatus
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.net.HttpURLConnection
-import java.net.URL
-import java.time.LocalDate
 
-// Patient claim call to the real backend POST /claim.
-// Host comes from BuildConfig.BACKEND_BASE_URL (set per machine via local.properties).
+class PatientMedicationAccessDenied :
+    IOException("Akses perangkat pasien ditolak.")
+
 object PatientAuthApi {
 
-    private val BASE_URL = com.example.medtrack.BuildConfig.BACKEND_BASE_URL
-
+    private val baseUrl = BuildConfig.BACKEND_BASE_URL
     private val json = Json { ignoreUnknownKeys = true }
+    private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
     suspend fun claim(
         code: String,
@@ -38,43 +44,49 @@ object PatientAuthApi {
                 put("device_id", deviceId)
             }.toString()
 
-            val connection = URL("$BASE_URL/claim").openConnection() as HttpURLConnection
-            connection.requestMethod = "POST"
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
-            connection.doOutput = true
-            connection.outputStream.use { stream ->
-                stream.write(body.toByteArray())
-            }
+            val connection = openConnection("/claim", "POST")
 
-            val status = connection.responseCode
-            val text = (
-                if (status in 200..299) connection.inputStream
-                else connection.errorStream
-                )?.bufferedReader()?.use { it.readText() } ?: ""
-            connection.disconnect()
+            try {
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.doOutput = true
 
-            if (status !in 200..299) {
-                val message = runCatching {
-                    json.parseToJsonElement(text)
-                        .jsonObject["detail"]?.jsonPrimitive?.content
-                }.getOrNull() ?: "Code or age is wrong."
-                android.util.Log.e("PatientClaim", "claim http $status: $message")
-                return@withContext Result.failure(
-                    IllegalArgumentException(message)
+                connection.outputStream.use { stream ->
+                    stream.write(body.toByteArray(Charsets.UTF_8))
+                }
+
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    val errorBody = connection.errorStream
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                        .orEmpty()
+
+                    val message = runCatching {
+                        json.parseToJsonElement(errorBody)
+                            .jsonObject["detail"]?.jsonPrimitive?.contentOrNull
+                    }.getOrNull() ?: "Code or age is wrong."
+
+                    return@withContext Result.failure(
+                        IllegalArgumentException(message)
+                    )
+                }
+
+                val patient = json.parseToJsonElement(
+                    readResponse(connection)
+                ).jsonObject
+
+                Result.success(
+                    AuthUser(
+                        id = requireNotNull(
+                            patient["patient_id"]?.jsonPrimitive?.contentOrNull
+                        ),
+                        role = UserRole.PATIENT,
+                        name = patient["name"]?.jsonPrimitive?.contentOrNull
+                    )
                 )
+            } finally {
+                connection.disconnect()
             }
-
-            val patient = json.parseToJsonElement(text).jsonObject
-            android.util.Log.e("PatientClaim", "claim ok: $text")
-            Result.success(
-                AuthUser(
-                    id = patient["patient_id"]!!.jsonPrimitive.content,
-                    role = UserRole.PATIENT,
-                    name = patient["name"]?.let { it.jsonPrimitive.content }
-                )
-            )
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -82,135 +94,119 @@ object PatientAuthApi {
         }
     }
 
-    // Profil pasien dari backend. Autentikasi pasien pakai device binding
-    // (header X-Patient-Id + X-Device-Id), bukan token.
     suspend fun getMe(
         patientId: String,
         deviceId: String
     ): PatientProfileData? = withContext(Dispatchers.IO) {
         try {
-            val connection = URL("$BASE_URL/patient/me").openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("X-Patient-Id", patientId)
-            connection.setRequestProperty("X-Device-Id", deviceId)
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
+            val me = json.parseToJsonElement(
+                readPatientResource("/patient/me", patientId, deviceId)
+            ).jsonObject
 
-            val status = connection.responseCode
-            val text = (
-                if (status in 200..299) connection.inputStream
-                else connection.errorStream
-                )?.bufferedReader()?.use { it.readText() } ?: ""
-            connection.disconnect()
-
-            if (status !in 200..299) {
-                return@withContext null
-            }
-
-            val me = json.parseToJsonElement(text).jsonObject
             PatientProfileData(
-                name = me["name"]?.jsonPrimitive?.content ?: "",
-                age = me["age"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
-                emergencyContact = me["emergency_contact"]?.jsonPrimitive?.content ?: "",
-                medicalNotes = me["medical_notes"]?.jsonPrimitive?.content ?: ""
+                name = me["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                age = me["age"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                emergencyContact = me["emergency_contact"]
+                    ?.jsonPrimitive?.contentOrNull.orEmpty(),
+                medicalNotes = me["medical_notes"]
+                    ?.jsonPrimitive?.contentOrNull.orEmpty()
             )
         } catch (exception: CancellationException) {
             throw exception
-        } catch (exception: Exception) {
-            null // backend mati -> layar tetap tampil dengan data kosong
+        } catch (_: Exception) {
+            null
         }
     }
+
     suspend fun getMyMedications(
         patientId: String,
         deviceId: String
-    ): List<MedicationSchedule> =
-        withContext(Dispatchers.IO) {
-            try {
-                val connection = URL("$BASE_URL/patient/medications").openConnection() as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("X-Patient-Id", patientId)
-                connection.setRequestProperty("X-Device-Id", deviceId)
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 10_000
+    ): List<MedicationSchedule> = withContext(Dispatchers.IO) {
+        val body = readPatientResource("/patient/medications", patientId, deviceId)
+        val today = LocalDate.now().toString()
 
-                val status = connection.responseCode
-                val text = (
-                    if (status in 200..299) connection.inputStream
-                    else connection.errorStream
-                    )?.bufferedReader()?.use { it.readText() } ?: ""
-                connection.disconnect()
+        json.parseToJsonElement(body).jsonArray.map { item ->
+            val medication = item.jsonObject
+            val rawTime = medication["time"]?.jsonPrimitive?.contentOrNull
 
-                if (status !in 200..299) {
-                    android.util.Log.e("PatientMeds", "status $status: $text")
-                    return@withContext emptyList()
-                }
-
-                json.parseToJsonElement(text).jsonArray.map { item ->
-                    val obj = item.jsonObject
-                    // backend balikin time HH:MM:SS dan status_today bisa null
-                    val rawTime = obj["time"]?.jsonPrimitive?.content ?: ""
-                    val status = obj["status_today"]
-                    MedicationSchedule(
-                        ownerId = patientId,
-                        id = obj["id"]!!.jsonPrimitive.content,
-                        date = LocalDate.now().toString(),
-                        medicineName = obj["name"]?.jsonPrimitive?.content ?: "",
-                        dose = obj["dosage"]?.jsonPrimitive?.content ?: "",
-                        time = rawTime.split(":").take(2).joinToString(":"),
-                        status = if (status == null || status is kotlinx.serialization.json.JsonNull) {
-                            "Pending"
-                        } else {
-                            status.jsonPrimitive.content
-                        }
-                    )
-                }
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (exception: Exception) {
-                android.util.Log.e("PatientMeds", "fetch failed", exception)
-                emptyList()
-            }
+            MedicationSchedule(
+                ownerId = patientId,
+                id = requireNotNull(medication["id"]?.jsonPrimitive?.contentOrNull),
+                date = today,
+                medicineName = requireNotNull(
+                    medication["name"]?.jsonPrimitive?.contentOrNull
+                ),
+                dose = medication["dosage"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                time = rawTime
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LocalTime.parse(it).format(timeFormat) }
+                    .orEmpty(),
+                status = medication["status_today"]
+                    ?.jsonPrimitive?.contentOrNull ?: "Pending"
+            )
         }
-    // Daftar caregiver yang mengelola pasien ini (device binding).
+    }
+
     suspend fun getMyCaregivers(
         patientId: String,
         deviceId: String
     ): List<CaregiverSearchResult> = withContext(Dispatchers.IO) {
         try {
-            val connection = URL("$BASE_URL/patient/caregivers").openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("X-Patient-Id", patientId)
-            connection.setRequestProperty("X-Device-Id", deviceId)
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
+            val body = readPatientResource("/patient/caregivers", patientId, deviceId)
 
-            val status = connection.responseCode
-            val text = (
-                if (status in 200..299) connection.inputStream
-                else connection.errorStream
-                )?.bufferedReader()?.use { it.readText() } ?: ""
-            connection.disconnect()
+            json.parseToJsonElement(body).jsonArray.map { item ->
+                val caregiver = item.jsonObject
 
-            if (status !in 200..299) {
-                return@withContext emptyList()
-            }
-
-            json.parseToJsonElement(text).jsonArray.map { item ->
-                val obj = item.jsonObject
                 CaregiverSearchResult(
-                    id = obj["id"]!!.jsonPrimitive.content,
-                    name = obj["name"]?.jsonPrimitive?.content ?: "",
-                    email = obj["email"]?.jsonPrimitive?.content ?: "",
+                    id = requireNotNull(caregiver["id"]?.jsonPrimitive?.contentOrNull),
+                    name = caregiver["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    email = caregiver["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     status = ConnectionStatus.CONNECTED
                 )
             }
         } catch (exception: CancellationException) {
             throw exception
-        } catch (exception: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
     }
+
+    private fun readPatientResource(
+        path: String,
+        patientId: String,
+        deviceId: String
+    ): String {
+        val connection = openConnection(path, "GET")
+
+        try {
+            connection.setRequestProperty("X-Patient-Id", patientId)
+            connection.setRequestProperty("X-Device-Id", deviceId)
+
+            val status = connection.responseCode
+            if (status == 401 || status == 403) {
+                throw PatientMedicationAccessDenied()
+            }
+            if (status !in 200..299) {
+                throw IOException("Permintaan data pasien gagal (HTTP $status).")
+            }
+
+            return readResponse(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openConnection(path: String, method: String): HttpURLConnection =
+        (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 10_000
+            readTimeout = 10_000
+        }
+
+    private fun readResponse(connection: HttpURLConnection): String =
+        connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
 }
+
 data class PatientProfileData(
     val name: String,
     val age: Int,

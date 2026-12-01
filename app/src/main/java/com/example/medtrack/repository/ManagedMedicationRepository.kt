@@ -1,37 +1,47 @@
 package com.example.medtrack.repository
 
-import java.time.LocalTime
-
 class ManagedMedicationRepository {
+
     suspend fun create(
         patientId: String,
         name: String,
         dose: String,
         time: String
     ) {
-        require(patientId.isNotBlank()) { "Pilih pasien terlebih dahulu." }
-
-        check(!BackendApi.useDummy && !BackendApi.token.isNullOrBlank()) {
-            "Masuk sebagai caregiver online untuk menambah jadwal pasien."
-        }
-
+        val cleanPatientId = patientId.trim()
         val cleanName = name.trim()
         val cleanDose = dose.trim()
         val cleanTime = time.trim()
 
-        require(cleanName.isNotBlank()) { "Nama obat wajib diisi." }
-        require(cleanDose.isNotBlank()) { "Dosis wajib diisi." }
-        require(
-            Regex("(?:[01]\\d|2[0-3]):[0-5]\\d").matches(cleanTime)
-        ) {
+        require(cleanPatientId.isNotEmpty()) {
+            "Pilih pasien terlebih dahulu."
+        }
+
+        require(cleanName.isNotEmpty()) {
+            "Nama obat wajib diisi."
+        }
+
+        require(cleanDose.isNotEmpty()) {
+            "Dosis wajib diisi."
+        }
+
+        require(TIME_PATTERN.matches(cleanTime)) {
             "Masukkan jam dengan format HH:mm, misalnya 08:30."
         }
 
+        check(!BackendApi.useDummy && !BackendApi.token.isNullOrBlank()) {
+            "Masuk sebagai caregiver online untuk menyimpan jadwal."
+        }
+
         BackendApi.createMedication(
-            patientId = patientId,
+            patientId = cleanPatientId,
             name = cleanName,
             dosage = cleanDose,
-            time = LocalTime.parse(cleanTime).toString()
+            time = cleanTime
         )
+    }
+
+    private companion object {
+        val TIME_PATTERN = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
     }
 }

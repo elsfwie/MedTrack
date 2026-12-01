@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,19 +21,18 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
-import kotlinx.coroutines.flow.Flow
 import com.example.medtrack.model.UserRole
 import com.example.medtrack.repository.LocalDataRepository
+import kotlinx.coroutines.flow.Flow
 
 @Composable
 fun DashboardRoute(
     user: AuthUser,
     repository: LocalDataRepository,
     onItemSelected: (Int) -> Unit,
-    // Pasien: sumber data dari backend, bukan database lokal.
     remoteSchedules: Flow<List<MedicationSchedule>>? = null
 ) {
-    val factory = remember(user.id, repository) {
+    val factory = remember(user.id, repository, remoteSchedules) {
         viewModelFactory {
             initializer {
                 DashboardViewModel(
@@ -68,25 +66,26 @@ fun DashboardRoute(
 @Composable
 internal fun DashboardContent(
     uiState: DashboardUiState,
-    onMedicationClick: (MedicationSchedule) -> Unit = {},
-    onAddSchedule: (() -> Unit)? = null,
+    onMedicationClick: ((MedicationSchedule) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val error = uiState.error
+
         when {
             uiState.isLoading -> {
-                item {
-                    Text("Loading...")
-                }
+                item { Text("Loading...") }
             }
 
-            uiState.error != null -> {
-                item {
-                    Text(uiState.error)
-                }
+            error != null -> {
+                item { Text(error) }
+            }
+
+            uiState.medications.isEmpty() -> {
+                item { Text("No medications for this date") }
             }
 
             else -> {
@@ -101,48 +100,29 @@ internal fun DashboardContent(
                     items = uiState.medications,
                     key = { it.id }
                 ) { medication ->
+                    val rowModifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clickable {
+                        modifier = if (onMedicationClick == null) {
+                            rowModifier
+                        } else {
+                            rowModifier.clickable {
                                 onMedicationClick(medication)
                             }
+                        }
                     ) {
                         Text(
-                            text =
-                                "${medication.time}  ${medication.medicineName}",
+                            text = "${medication.time}  ${medication.medicineName}",
                             style = MaterialTheme.typography.titleMedium
                         )
 
                         Text(
-                            text =
-                                "${medication.dose} · ${medication.status}",
+                            text = "${medication.dose} · ${medication.status}",
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
-                }
-            }
-        }
-
-        if (
-            uiState.medications.isEmpty() &&
-            !uiState.isLoading &&
-            uiState.error == null
-        ) {
-            item {
-                Text("No medications for this date")
-            }
-        }
-
-        if (
-            onAddSchedule != null &&
-            !uiState.isLoading &&
-            uiState.error == null
-        ) {
-            item {
-                TextButton(onClick = onAddSchedule) {
-                    Text("+ Add Schedule")
                 }
             }
         }
