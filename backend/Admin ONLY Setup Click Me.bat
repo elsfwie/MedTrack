@@ -82,6 +82,13 @@ if errorlevel 2 goto shell
 
 echo.
 echo Server on http://127.0.0.1:8000   docs at http://127.0.0.1:8000/docs
+echo App default is http://localhost:8000 (phone on USB: press Run, the build links it).
+echo Emulator without adb reverse: set backendBaseUrl=http://10.0.2.2:8000 in local.properties
+echo Phone on the same Wi-Fi (use the address of your Wi-Fi adapter):
+for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /c:"IPv4"') do (
+    set "ip=%%a"
+    call echo    http://%%ip: =%%:8000
+)
 echo Press Ctrl+C to stop it.
 echo.
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload

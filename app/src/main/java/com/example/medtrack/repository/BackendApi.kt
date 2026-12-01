@@ -28,7 +28,7 @@ import java.net.URL
 // reset useDummy saat proses backend berikutnya berhasil.
 object BackendApi {
 
-    private const val BASE_URL = "http://localhost:8000"
+    private val BASE_URL = com.example.medtrack.BuildConfig.BACKEND_BASE_URL
 
     private val json = Json { ignoreUnknownKeys = true }
 

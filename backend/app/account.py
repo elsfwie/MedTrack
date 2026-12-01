@@ -105,6 +105,8 @@ def login(data: LoginIn):
 
     # one same error for wrong email and wrong password
     if r.status_code >= 400:
+        # real reason only in the server window, the app still gets the generic message
+        print(f"LOGIN FAILED {data.email.strip().lower()}: {r.status_code} {r.text[:200]}")
         raise HTTPException(401, "wrong email or password")
 
     body = r.json()

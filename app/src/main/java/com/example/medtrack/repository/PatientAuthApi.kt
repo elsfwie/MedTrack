@@ -19,10 +19,10 @@ import java.net.URL
 import java.time.LocalDate
 
 // Patient claim call to the real backend POST /claim.
-// The emulator reaches the PC as 10.0.2.2 (a real phone must use the PC's LAN IP).
+// Host comes from BuildConfig.BACKEND_BASE_URL (set per machine via local.properties).
 object PatientAuthApi {
 
-    private const val BASE_URL = "http://localhost:8000"
+    private val BASE_URL = com.example.medtrack.BuildConfig.BACKEND_BASE_URL
 
     private val json = Json { ignoreUnknownKeys = true }
 

@@ -1,4 +1,6 @@
 import java.io.File
+import java.net.URI
+import java.util.Properties
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -8,6 +10,17 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+}
+
+// Backend host per machine, set in local.properties (not committed):
+//   backendBaseUrl=http://10.0.2.2:8000      (emulator, no adb reverse)
+//   backendBaseUrl=http://192.168.1.20:8000  (phone on the same Wi-Fi)
+// Default is localhost: works with `adb reverse tcp:8000 tcp:8000` (phone over USB or emulator).
+val backendBaseUrl: String = run {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { props.load(it) }
+    props.getProperty("backendBaseUrl") ?: "http://localhost:8000"
 }
 
 android {
@@ -22,6 +35,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "BACKEND_BASE_URL", "\"$backendBaseUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -110,3 +125,31 @@ ksp {
         )
     )
 }
+// Phone on USB + localhost backend: forward the phone's backend port to this laptop
+// on every build, so re-plugging the phone never needs a manual `adb reverse`.
+// No device or no adb: prints a line and the build carries on.
+val adbReverse = tasks.register("adbReverse") {
+    val adb = androidComponents.sdkComponents.adb
+    val uri = URI(backendBaseUrl)
+    val usesLocalhost = uri.host == "localhost" || uri.host == "127.0.0.1"
+    val port = if (uri.port > 0) uri.port else 80
+    onlyIf { usesLocalhost }
+    doLast {
+        fun adbRun(vararg args: String): String = try {
+            val p = ProcessBuilder(adb.get().asFile.absolutePath, *args).redirectErrorStream(true).start()
+            p.inputStream.bufferedReader().readText().also { p.waitFor() }
+        } catch (e: Exception) {
+            ""
+        }
+        val devices = adbRun("devices").lines().drop(1)
+            .map { it.split("\t") }
+            .filter { it.size == 2 && it[1].trim() == "device" }
+            .map { it[0] }
+        if (devices.isEmpty()) println("adbReverse: no device plugged in, skipped")
+        devices.forEach { serial ->
+            adbRun("-s", serial, "reverse", "tcp:$port", "tcp:$port")
+            println("adbReverse: $serial port $port -> this computer")
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(adbReverse) }
