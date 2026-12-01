@@ -19,7 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -32,27 +34,24 @@ class PatientAlarmService : Service() {
         SupervisorJob() + Dispatchers.Main.immediate
     )
 
+    private val claimedIds = MutableStateFlow<Set<String>>(emptySet())
     private var player: MediaPlayer? = null
     private var observing = false
 
     private val app: MedTrackApplication
         get() = application as MedTrackApplication
 
-    override fun onBind(
-        intent: Intent?
-    ): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(
         intent: Intent?,
         flags: Int,
         startId: Int
     ): Int {
-        val id = intent?.getStringExtra(
-            PatientAlarmScheduler.EXTRA_ID
-        )
+        val id = intent?.getStringExtra(PatientAlarmScheduler.EXTRA_ID)
 
         if (id.isNullOrBlank()) {
-            stopSelf(startId)
+            if (!observing) stopSelf(startId)
             return START_NOT_STICKY
         }
 
@@ -68,43 +67,36 @@ class PatientAlarmService : Service() {
                 }
             )
         } catch (exception: Exception) {
-            Log.e(
-                "PatientAlarm",
-                "Foreground start failed.",
-                exception
-            )
-
-            stopSelf(startId)
+            Log.e(TAG, "Foreground start failed.", exception)
+            if (!observing) stopSelf(startId)
             return START_NOT_STICKY
         }
 
         scope.launch {
             try {
-                val claimed =
-                    app.patientAlarmCoordinator.claim(id)
+                val claimed = app.patientAlarmCoordinator.claim(id)
 
-                if (claimed && !observing) {
-                    observing = true
-                    observeActiveAlarms()
-                } else if (!claimed && !observing) {
+                if (claimed) {
+                    claimedIds.value = claimedIds.value + id
+
+                    if (!observing) {
+                        observing = true
+                        observeActiveAlarms()
+                    }
+                } else if (!observing) {
                     stopSelfResult(startId)
                 }
 
-                PatientAlarmWork.enqueue(
-                    this@PatientAlarmService
-                )
+                PatientAlarmWork.enqueue(this@PatientAlarmService)
+            } catch (exception: TimeoutCancellationException) {
+                Log.w(TAG, "Timed out waiting for the patient session.", exception)
+                if (!observing) stopSelfResult(startId)
+                PatientAlarmWork.enqueue(this@PatientAlarmService)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                Log.e(
-                    "PatientAlarm",
-                    "Alarm validation failed.",
-                    exception
-                )
-
-                if (!observing) {
-                    stopSelfResult(startId)
-                }
+                Log.e(TAG, "Alarm validation failed.", exception)
+                if (!observing) stopSelfResult(startId)
             }
         }
 
@@ -117,82 +109,58 @@ class PatientAlarmService : Service() {
             try {
                 app.authRepository.sessionState
                     .flatMapLatest { session ->
-                        val user =
-                            (session as? AuthSession.SignedIn)
-                                ?.user
+                        val user = (session as? AuthSession.SignedIn)?.user
 
-                        if (
-                            user?.role != UserRole.PATIENT
-                        ) {
-                            flowOf(
-                                Pair<String?, Boolean>(
-                                    null,
-                                    false
-                                )
-                            )
+                        if (user?.role != UserRole.PATIENT) {
+                            flowOf(AlarmState())
                         } else {
                             combine(
-                                app.database
-                                    .integrationDao()
-                                    .observeRinging(user.id),
-                                app.appVisible
-                            ) { rows, visible ->
-                                Pair(
-                                    user.id,
-                                    rows.isNotEmpty() &&
-                                            !visible
+                                app.database.integrationDao().observeRinging(user.id),
+                                app.appVisible,
+                                claimedIds
+                            ) { rows, visible, activeIds ->
+                                AlarmState(
+                                    patientId = user.id,
+                                    visible = visible,
+                                    shouldRing = !visible &&
+                                            rows.any { row -> row.id in activeIds }
                                 )
                             }
                         }
                     }
-                    .collect { (patientId, shouldRing) ->
-                        if (!shouldRing) {
-                            stopSound()
-
-                            if (
-                                patientId != null &&
-                                app.appVisible.value
-                            ) {
-                                app.database
-                                    .integrationDao()
-                                    .markOpened(patientId)
-                            }
-
-                            stopForeground(
-                                STOP_FOREGROUND_REMOVE
-                            )
-
-                            stopSelf()
-                        } else {
+                    .collect { state ->
+                        if (state.shouldRing) {
                             startSound()
+                            return@collect
                         }
+
+                        stopSound()
+
+                        val patientId = state.patientId
+                        if (state.visible && patientId != null) {
+                            app.database.integrationDao().markOpened(patientId)
+                        }
+
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
                     }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                Log.e(
-                    "PatientAlarm",
-                    "Alarm observation failed.",
-                    exception
-                )
-
+                Log.e(TAG, "Alarm observation failed.", exception)
                 stopSound()
+                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
         }
     }
 
     private fun startSound() {
-        if (player != null) {
-            return
-        }
+        if (player != null) return
 
-        val uri =
-            RingtoneManager.getDefaultUri(
-                RingtoneManager.TYPE_ALARM
-            ) ?: RingtoneManager.getDefaultUri(
-                RingtoneManager.TYPE_NOTIFICATION
-            ) ?: return
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            ?: return
 
         val created = MediaPlayer()
         player = created
@@ -201,51 +169,56 @@ class PatientAlarmService : Service() {
             created.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(
-                        AudioAttributes.CONTENT_TYPE_SONIFICATION
-                    )
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             )
-
-            created.setWakeMode(
-                this,
-                PowerManager.PARTIAL_WAKE_LOCK
-            )
-
+            created.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
             created.setDataSource(this, uri)
             created.isLooping = true
 
-            created.setOnPreparedListener {
-                if (player === it) {
-                    it.start()
+            created.setOnPreparedListener { prepared ->
+                if (player === prepared) {
+                    try {
+                        prepared.start()
+                    } catch (exception: IllegalStateException) {
+                        Log.e(TAG, "Cannot start alarm audio.", exception)
+                        stopSound()
+                    }
                 }
             }
 
-            created.setOnErrorListener { _, _, _ ->
-                stopSound()
+            created.setOnErrorListener { failed, what, extra ->
+                Log.e(TAG, "Alarm audio error: $what/$extra.")
+                if (player === failed) stopSound()
                 true
             }
 
             created.prepareAsync()
         } catch (exception: Exception) {
-            Log.e(
-                "PatientAlarm",
-                "Alarm audio failed.",
-                exception
-            )
-
+            Log.e(TAG, "Alarm audio setup failed.", exception)
             stopSound()
         }
     }
 
     private fun stopSound() {
-        player?.release()
+        val active = player
         player = null
+        active?.release()
     }
 
     override fun onDestroy() {
-        stopSound()
         scope.cancel()
+        stopSound()
         super.onDestroy()
+    }
+
+    private data class AlarmState(
+        val patientId: String? = null,
+        val visible: Boolean = false,
+        val shouldRing: Boolean = false
+    )
+
+    private companion object {
+        const val TAG = "PatientAlarm"
     }
 }

@@ -72,7 +72,6 @@ import com.example.medtrack.ui.screens.home.DashboardRoute
 import com.example.medtrack.ui.screens.notifications.NotificationScreen
 import com.example.medtrack.ui.screens.patients.AddPatientScreen
 import com.example.medtrack.ui.screens.patients.AddPatientViewModel
-import com.example.medtrack.ui.screens.patients.AddScheduleScreen
 import com.example.medtrack.ui.screens.patients.CaregiverPatientsScreen
 import com.example.medtrack.ui.screens.patients.ConnectedCaregiver
 import com.example.medtrack.ui.screens.patients.EditPatientProfileScreen
@@ -90,6 +89,11 @@ import com.example.medtrack.ui.screens.shared.CaregiverSharedScreen
 import com.example.medtrack.ui.screens.shared.CaregiverSharedViewModel
 import com.example.medtrack.ui.screens.shared.PatientSharedScreen
 import com.example.medtrack.ui.screens.splash.SplashScreen
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.medtrack.repository.ManagedMedicationRepository
+import com.example.medtrack.ui.screens.patients.AddDailyMedicationScreen
+import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
 
 @Composable
 fun MedTrackNavigation() {
@@ -173,10 +177,6 @@ private fun MedTrackGraph(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
-    }
-
-    var patientSchedules by remember {
-        mutableStateOf<Map<String, List<com.example.medtrack.ui.screens.patients.PatientScheduleItem>>>(emptyMap())
     }
 
     val caregiverRoutes = listOf(
@@ -545,7 +545,7 @@ private fun MedTrackGraph(
                                     dosage = obj["dosage"]?.jsonPrimitive?.content ?: "",
                                     dosageForm = "",
                                     intakeTiming = time ?: "",
-                                    selectedDays = setOf(1, 2, 3, 4, 5, 6, 7),
+                                    selectedDays = (0..6).toSet(),
                                     reminderTimes = listOfNotNull(time)
                                 )
                             }
@@ -585,7 +585,6 @@ private fun MedTrackGraph(
                 )
             }
 
-            // ROUTE ADD SCHEDULE
             composable(
                 route = NavRoute.AddSchedule.route,
                 arguments = listOf(
@@ -593,41 +592,41 @@ private fun MedTrackGraph(
                         type = NavType.StringType
                     }
                 )
-            ) { backStackEntry ->
+            ) { entry ->
+                val patientId = entry.arguments
+                    ?.getString("patientId")
+                    .orEmpty()
 
-                // Mengambil ID pasien dari navigation argument.
-                val patientId = backStackEntry.arguments?.getString("patientId")
-                val currentPatientId = patientId ?: ""
-                val saveScope = rememberCoroutineScope()
+                val factory = remember(patientId) {
+                    val repository = ManagedMedicationRepository()
 
-                AddScheduleScreen(
-                    onBackClick = {
-                        navController.popBackStack()
-                    },
-                    onSaveSchedule = { newSchedule ->
-                        // Jadwal obat langsung ke backend (Supabase).
-                        saveScope.launch {
-                            try {
-                                BackendApi.createMedication(
-                                    patientId = currentPatientId,
-                                    name = newSchedule.medicineName,
-                                    dosage = newSchedule.dosage,
-                                    time = newSchedule.reminderTimes.firstOrNull()
-                                )
-                            } catch (exception: CancellationException) {
-                                throw exception
-                            } catch (exception: Exception) {
-                                Toast.makeText(
-                                    context,
-                                    "Gagal menyimpan jadwal ke server.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                    viewModelFactory {
+                        initializer {
+                            AddDailyMedicationViewModel(
+                                patientId = patientId,
+                                repository = repository
+                            )
                         }
+                    }
+                }
+
+                val model: AddDailyMedicationViewModel =
+                    viewModel(factory = factory)
+                val state by model.state.collectAsStateWithLifecycle()
+
+                LaunchedEffect(state.saved) {
+                    if (state.saved) {
                         navController.popBackStack()
                     }
+                }
+
+                AddDailyMedicationScreen(
+                    state = state,
+                    onSave = model::save,
+                    onBack = { navController.popBackStack() }
                 )
             }
+
 
             // RUTE EDIT PATIENT PROFILE (BARU)
             composable(
@@ -826,20 +825,9 @@ private fun MedTrackGraph(
             composable(NavRoute.PatientHome.route) {
                 DashboardLeaveHandler()
 
-                // Obat pasien dari backend (device binding), bukan database lokal.
-                val patientMedsFlow = remember(user.id) {
+                val patientMedsFlow = remember(user) {
                     flow {
-                        val meds = PatientAuthApi.getMyMedications(
-                            patientId = user.id,
-                            deviceId = application.patientDeviceId
-                        )
-                        // Jembatan: salin ke penyimpanan lokal Hana supaya alarm melihatnya.
-                        application.syncAlarmSchedules(
-                            patientId = user.id,
-                            patientName = user.name ?: "Patient",
-                            backendMeds = meds
-                        )
-                        emit(meds)
+                        emit(application.patientAlarmSchedules.refresh(user))
                     }
                 }
 
@@ -850,6 +838,7 @@ private fun MedTrackGraph(
                     onItemSelected = onPatientTab
                 )
             }
+
 
             composable(NavRoute.PatientProfile.route) {
                 val model: SessionViewModel = viewModel(

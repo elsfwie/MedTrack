@@ -24,194 +24,153 @@ class PatientAlarmCoordinator(
     private val auth: AuthRepository,
     private val scheduler: PatientAlarmScheduler
 ) {
-    private val context =
-        context.applicationContext
+    private val context = context.applicationContext
+    private val dao = db.integrationDao()
+    private val mutex = Mutex()
 
-    private val dao =
-        db.integrationDao()
+    private val prefs = this.context.getSharedPreferences(
+        "patient_alarm_registry",
+        Context.MODE_PRIVATE
+    )
 
-    private val mutex =
-        Mutex()
+    suspend fun reconcile() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val session = ready()
+            val user = (session as? AuthSession.SignedIn)?.user
+            val previousIds = prefs.getStringSet("ids", emptySet())
+                .orEmpty()
+                .toSet()
 
-    private val prefs =
-        context.getSharedPreferences(
-            "patient_alarm_registry",
-            Context.MODE_PRIVATE
-        )
+            if (user == null || user.role != UserRole.PATIENT) {
+                previousIds.forEach(scheduler::cancel)
+                saveRegisteredIds(emptySet())
+
+                context.stopService(
+                    Intent(context, PatientAlarmService::class.java)
+                )
+                return@withLock
+            }
+
+            val now = System.currentTimeMillis()
+            val instant = Instant.ofEpochMilli(now)
+            val zone = ZoneId.systemDefault()
+
+            val pending = db.withTransaction {
+                checkSession(session)
+
+                val planned = dao.enabledSchedules(user.id).flatMap { row ->
+                    OccurrencePlanner.expand(row.toModel(), instant, zone)
+                }
+
+                dao.insertOccurrences(
+                    planned.map { occurrence ->
+                        AlarmOccurrenceEntity(
+                            id = occurrence.id,
+                            scheduleId = occurrence.scheduleId,
+                            patientId = occurrence.patientId,
+                            revision = occurrence.revision,
+                            triggerAtMillis = occurrence.triggerAtMillis
+                        )
+                    }
+                )
+
+                for (occurrence in planned) {
+                    dao.updatePendingTrigger(
+                        id = occurrence.id,
+                        triggerAtMillis = occurrence.triggerAtMillis
+                    )
+                }
+
+                dao.pruneOccurrences(now - RETENTION_WINDOW)
+                checkSession(session)
+
+                dao.pendingOccurrences(
+                    patientId = user.id,
+                    cutoff = now - LATE_WINDOW
+                ).filter { occurrence ->
+                    OccurrencePlanner.triggerForId(occurrence.id, zone) ==
+                            occurrence.triggerAtMillis
+                }
+            }
+
+            checkSession(session)
+
+            val active = if (alarmsAllowed()) pending else emptyList()
+            val activeIds = active.map { it.id }.toSet()
+
+            (previousIds - activeIds).forEach(scheduler::cancel)
+
+            // Simpan ID sebelum pendaftaran agar bisa dibatalkan saat rekonsiliasi berikutnya.
+            saveRegisteredIds(activeIds)
+
+            for (occurrence in active) {
+                checkSession(session)
+                scheduler.schedule(occurrence.id, occurrence.triggerAtMillis)
+            }
+        }
+    }
+
+    suspend fun claim(id: String): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val session = ready()
+            val user = (session as? AuthSession.SignedIn)?.user
+                ?: return@withLock false
+
+            if (user.role != UserRole.PATIENT || !alarmsAllowed()) {
+                return@withLock false
+            }
+
+            db.withTransaction {
+                val occurrence = dao.validOccurrence(id, user.id)
+                    ?: return@withTransaction false
+
+                val expectedTime = OccurrencePlanner.triggerForId(
+                    occurrence.id,
+                    ZoneId.systemDefault()
+                )
+
+                if (expectedTime != occurrence.triggerAtMillis) {
+                    return@withTransaction false
+                }
+
+                val now = System.currentTimeMillis()
+                if (
+                    now < occurrence.triggerAtMillis ||
+                    now - occurrence.triggerAtMillis > LATE_WINDOW
+                ) {
+                    return@withTransaction false
+                }
+
+                checkSession(session)
+                val claimed = dao.claimOccurrence(id) == 1
+                checkSession(session)
+                claimed
+            }
+        }
+    }
 
     private suspend fun ready(): AuthSession =
-        withTimeout(4_000) {
-            auth.sessionState.first {
-                it !is AuthSession.Checking
-            }
+        withTimeout(4_000L) {
+            auth.sessionState.first { it !is AuthSession.Checking }
         }
 
-    suspend fun reconcile() =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val session = ready()
-
-                val user =
-                    (session as? AuthSession.SignedIn)?.user
-
-                val old = prefs
-                    .getStringSet("ids", emptySet())
-                    .orEmpty()
-                    .toSet()
-
-                if (
-                    user == null ||
-                    user.role != UserRole.PATIENT
-                ) {
-                    old.forEach(scheduler::cancel)
-
-                    check(
-                        prefs.edit()
-                            .putStringSet("ids", emptySet())
-                            .commit()
-                    )
-
-                    context.stopService(
-                        Intent(
-                            context,
-                            PatientAlarmService::class.java
-                        )
-                    )
-
-                    return@withLock
-                }
-
-                val now =
-                    System.currentTimeMillis()
-
-                val pending = db.withTransaction {
-                    val rows =
-                        dao.enabledSchedules(user.id)
-
-                    val planned = rows.flatMap {
-                        OccurrencePlanner.expand(
-                            schedule = it.toModel(),
-                            now = Instant.ofEpochMilli(now),
-                            zone = ZoneId.systemDefault()
-                        )
-                    }
-
-                    dao.insertOccurrences(
-                        planned.map {
-                            AlarmOccurrenceEntity(
-                                id = it.id,
-                                scheduleId = it.scheduleId,
-                                patientId = it.patientId,
-                                revision = it.revision,
-                                triggerAtMillis = it.triggerAtMillis
-                            )
-                        }
-                    )
-
-                    dao.pruneOccurrences(
-                        now - 30L * 24 * 60 * 60 * 1000
-                    )
-
-                    check(
-                        auth.sessionState.value == session
-                    )
-
-                    dao.pendingOccurrences(
-                        patientId = user.id,
-                        cutoff = now - LATE_WINDOW
-                    )
-                }
-
-                check(
-                    auth.sessionState.value == session
-                )
-
-                val active =
-                    if (
-                        scheduler.allowed() &&
-                        PatientAlarmNotification.allowed(context)
-                    ) {
-                        pending
-                    } else {
-                        emptyList()
-                    }
-
-                val ids =
-                    active.map { it.id }.toSet()
-
-                (old - ids).forEach(scheduler::cancel)
-
-                check(
-                    prefs.edit()
-                        .putStringSet("ids", ids)
-                        .commit()
-                )
-
-                active.forEach {
-                    check(
-                        auth.sessionState.value == session
-                    )
-
-                    scheduler.schedule(
-                        it.id,
-                        it.triggerAtMillis
-                    )
-                }
-            }
+    private fun checkSession(expected: AuthSession) {
+        check(auth.sessionState.value == expected) {
+            "Sesi berubah saat memproses alarm."
         }
+    }
 
-    suspend fun claim(
-        id: String
-    ): Boolean =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val session = ready()
+    private fun alarmsAllowed(): Boolean =
+        scheduler.allowed() && PatientAlarmNotification.allowed(context)
 
-                val user =
-                    (session as? AuthSession.SignedIn)?.user
-                        ?: return@withLock false
-
-                if (user.role != UserRole.PATIENT) {
-                    return@withLock false
-                }
-
-                db.withTransaction {
-                    val occurrence =
-                        dao.validOccurrence(
-                            id = id,
-                            patientId = user.id
-                        ) ?: return@withTransaction false
-
-                    val now =
-                        System.currentTimeMillis()
-
-                    if (
-                        now < occurrence.triggerAtMillis ||
-                        now - occurrence.triggerAtMillis >
-                        LATE_WINDOW
-                    ) {
-                        return@withTransaction false
-                    }
-
-                    check(
-                        auth.sessionState.value == session
-                    )
-
-                    val claimed =
-                        dao.claimOccurrence(id) == 1
-
-                    check(
-                        auth.sessionState.value == session
-                    )
-
-                    claimed
-                }
-            }
+    private fun saveRegisteredIds(ids: Set<String>) {
+        check(prefs.edit().putStringSet("ids", ids).commit()) {
+            "Daftar alarm terdaftar gagal disimpan."
         }
+    }
 
     companion object {
-        // Kebijakan pemulihan sementara.
-        const val LATE_WINDOW =
-            10 * 60 * 1000L
+        const val LATE_WINDOW = 10 * 60 * 1_000L
+        private const val RETENTION_WINDOW = 30L * 24 * 60 * 60 * 1_000
     }
 }

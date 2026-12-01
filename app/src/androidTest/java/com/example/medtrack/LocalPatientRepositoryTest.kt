@@ -8,7 +8,6 @@ import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.Patient
 import com.example.medtrack.model.UserRole
 import com.example.medtrack.repository.LocalPatientRepository
-import com.example.medtrack.repository.local.DatabaseMigrations
 import com.example.medtrack.repository.local.MedTrackDatabase
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -50,11 +49,9 @@ class LocalPatientRepositoryTest {
 
     @Before
     fun setUp() {
-        context = InstrumentationRegistry
-            .getInstrumentation()
-            .targetContext
-
+        context = InstrumentationRegistry.getInstrumentation().targetContext
         context.deleteDatabase(TEST_DB)
+
         session = MutableStateFlow<AuthUser?>(caregiverA)
         database = openDatabase()
         repository = LocalPatientRepository(database, session)
@@ -66,21 +63,14 @@ class LocalPatientRepositoryTest {
         context.deleteDatabase(TEST_DB)
     }
 
-    private fun openDatabase(): MedTrackDatabase {
-        return Room.databaseBuilder(
-            context,
-            MedTrackDatabase::class.java,
-            TEST_DB
-        )
-            .addMigrations(DatabaseMigrations.MIGRATION_1_2)
+    private fun openDatabase(): MedTrackDatabase =
+        Room.databaseBuilder(context, MedTrackDatabase::class.java, TEST_DB)
             .build()
-    }
 
-    private suspend fun readPatients(): List<Patient> {
-        return withTimeout(5_000) {
+    private suspend fun readPatients(): List<Patient> =
+        withTimeout(5_000) {
             repository.observePatients().first()
         }
-    }
 
     @Test
     fun createReadUpdateDelete() = runBlocking {
@@ -104,7 +94,6 @@ class LocalPatientRepositoryTest {
         )
 
         val updated = readPatients().single()
-
         assertEquals(created.id, updated.id)
         assertEquals("Pasien Setelah Edit", updated.name)
         assertEquals(61, updated.age)
@@ -118,8 +107,7 @@ class LocalPatientRepositoryTest {
 
     @Test
     fun anotherCaregiverCannotReadUpdateOrDeletePatient() = runBlocking {
-        val patient = repository.addPatient("Pasien A", 60, null)
-
+        val patient = repository.addPatient(name = "Pasien A", age = 60)
         session.value = caregiverB
 
         assertTrue(readPatients().isEmpty())
@@ -127,10 +115,9 @@ class LocalPatientRepositoryTest {
 
         val updateError = runCatching {
             repository.updatePatient(
-                patient.id,
-                "Diubah Akun B",
-                70,
-                null
+                patientId = patient.id,
+                name = "Diubah Akun B",
+                age = 70
             )
         }.exceptionOrNull()
 
@@ -142,18 +129,17 @@ class LocalPatientRepositoryTest {
         assertTrue(deleteError is IllegalStateException)
 
         session.value = caregiverA
-
         assertEquals("Pasien A", readPatients().single().name)
     }
 
     @Test
     fun rejectsInvalidInputAndUnauthorizedSessions() = runBlocking {
         val emptyNameError = runCatching {
-            repository.addPatient("   ", 60, null)
+            repository.addPatient(name = "   ", age = 60)
         }.exceptionOrNull()
 
         val negativeAgeError = runCatching {
-            repository.addPatient("Pasien", -1, null)
+            repository.addPatient(name = "Pasien", age = -1)
         }.exceptionOrNull()
 
         assertTrue(emptyNameError is IllegalArgumentException)
@@ -163,7 +149,7 @@ class LocalPatientRepositoryTest {
         session.value = null
 
         val loggedOutError = runCatching {
-            repository.addPatient("Pasien", 60, null)
+            repository.addPatient(name = "Pasien", age = 60)
         }.exceptionOrNull()
 
         assertTrue(loggedOutError is IllegalStateException)
@@ -175,7 +161,7 @@ class LocalPatientRepositoryTest {
         )
 
         val wrongRoleError = runCatching {
-            repository.addPatient("Pasien", 60, null)
+            repository.addPatient(name = "Pasien", age = 60)
         }.exceptionOrNull()
 
         assertTrue(wrongRoleError is IllegalStateException)
@@ -185,13 +171,11 @@ class LocalPatientRepositoryTest {
     @Test
     fun patientsRemainAfterDatabaseIsClosedAndReopened() = runBlocking {
         val created = repository.addPatient(
-            "Pasien Persisten",
-            65,
-            null
+            name = "Pasien Persisten",
+            age = 65
         )
 
         database.close()
-
         database = openDatabase()
         repository = LocalPatientRepository(database, session)
 
@@ -200,7 +184,7 @@ class LocalPatientRepositoryTest {
 
     @Test
     fun activeObservationFollowsAccountChangesAndLogout() = runBlocking {
-        val created = repository.addPatient("Pasien A", 60, null)
+        val created = repository.addPatient(name = "Pasien A", age = 60)
         val emissions = Channel<List<Patient>>(Channel.UNLIMITED)
 
         val collector = launch {
@@ -210,30 +194,19 @@ class LocalPatientRepositoryTest {
         }
 
         try {
-            val first = withTimeout(5_000) {
-                emissions.receive()
-            }
+            val first = withTimeout(5_000) { emissions.receive() }
             assertEquals(created.id, first.single().id)
 
             session.value = caregiverB
-
-            val second = withTimeout(5_000) {
-                emissions.receive()
-            }
+            val second = withTimeout(5_000) { emissions.receive() }
             assertTrue(second.isEmpty())
 
             session.value = caregiverA
-
-            val third = withTimeout(5_000) {
-                emissions.receive()
-            }
+            val third = withTimeout(5_000) { emissions.receive() }
             assertEquals(created.id, third.single().id)
 
             session.value = null
-
-            val fourth = withTimeout(5_000) {
-                emissions.receive()
-            }
+            val fourth = withTimeout(5_000) { emissions.receive() }
             assertTrue(fourth.isEmpty())
         } finally {
             collector.cancelAndJoin()
@@ -241,7 +214,7 @@ class LocalPatientRepositoryTest {
         }
     }
 
-    companion object {
-        private const val TEST_DB = "patient-repository-test.db"
+    private companion object {
+        const val TEST_DB = "patient-repository-test.db"
     }
 }
