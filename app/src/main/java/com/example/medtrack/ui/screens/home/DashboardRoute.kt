@@ -54,10 +54,7 @@ fun DashboardRoute(
         CaregiverHomeScreen(
             uiState = state,
             onDateSelected = model::selectDate,
-            onItemSelected = onItemSelected,
-            onAddSchedule = model::addSchedule,
-            onUpdateSchedule = model::updateSchedule,
-            onDeleteSchedule = model::deleteSchedule
+            onItemSelected = onItemSelected
         )
     } else {
         PatientHomeScreen(

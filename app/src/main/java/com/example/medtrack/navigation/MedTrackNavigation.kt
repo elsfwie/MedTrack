@@ -90,6 +90,11 @@ import com.example.medtrack.ui.screens.shared.CaregiverSharedScreen
 import com.example.medtrack.ui.screens.shared.CaregiverSharedViewModel
 import com.example.medtrack.ui.screens.shared.PatientSharedScreen
 import com.example.medtrack.ui.screens.splash.SplashScreen
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.medtrack.repository.ManagedMedicationRepository
+import com.example.medtrack.ui.screens.patients.AddDailyMedicationScreen
+import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
 
 @Composable
 fun MedTrackNavigation() {
@@ -173,10 +178,6 @@ private fun MedTrackGraph(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
-    }
-
-    var patientSchedules by remember {
-        mutableStateOf<Map<String, List<com.example.medtrack.ui.screens.patients.PatientScheduleItem>>>(emptyMap())
     }
 
     val caregiverRoutes = listOf(
@@ -545,7 +546,7 @@ private fun MedTrackGraph(
                                     dosage = obj["dosage"]?.jsonPrimitive?.content ?: "",
                                     dosageForm = "",
                                     intakeTiming = time ?: "",
-                                    selectedDays = setOf(1, 2, 3, 4, 5, 6, 7),
+                                    selectedDays = (0..6).toSet(),
                                     reminderTimes = listOfNotNull(time)
                                 )
                             }
@@ -589,43 +590,31 @@ private fun MedTrackGraph(
             composable(
                 route = NavRoute.AddSchedule.route,
                 arguments = listOf(
-                    navArgument("patientId") {
-                        type = NavType.StringType
-                    }
+                    navArgument("patientId") { type = NavType.StringType }
                 )
-            ) { backStackEntry ->
+            ) { entry ->
+                val patientId = entry.arguments?.getString("patientId").orEmpty()
 
-                // Mengambil ID pasien dari navigation argument.
-                val patientId = backStackEntry.arguments?.getString("patientId")
-                val currentPatientId = patientId ?: ""
-                val saveScope = rememberCoroutineScope()
-
-                AddScheduleScreen(
-                    onBackClick = {
-                        navController.popBackStack()
-                    },
-                    onSaveSchedule = { newSchedule ->
-                        // Jadwal obat langsung ke backend (Supabase).
-                        saveScope.launch {
-                            try {
-                                BackendApi.createMedication(
-                                    patientId = currentPatientId,
-                                    name = newSchedule.medicineName,
-                                    dosage = newSchedule.dosage,
-                                    time = newSchedule.reminderTimes.firstOrNull()
-                                )
-                            } catch (exception: CancellationException) {
-                                throw exception
-                            } catch (exception: Exception) {
-                                Toast.makeText(
-                                    context,
-                                    "Gagal menyimpan jadwal ke server.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                val factory = remember(patientId) {
+                    val repository = ManagedMedicationRepository()
+                    viewModelFactory {
+                        initializer {
+                            AddDailyMedicationViewModel(patientId, repository)
                         }
-                        navController.popBackStack()
                     }
+                }
+
+                val model: AddDailyMedicationViewModel = viewModel(factory = factory)
+                val state by model.state.collectAsStateWithLifecycle()
+
+                LaunchedEffect(state.saved) {
+                    if (state.saved) navController.popBackStack()
+                }
+
+                AddDailyMedicationScreen(
+                    state = state,
+                    onSave = model::save,
+                    onBack = { navController.popBackStack() }
                 )
             }
 
