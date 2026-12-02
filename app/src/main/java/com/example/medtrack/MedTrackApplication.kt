@@ -52,7 +52,9 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import com.example.medtrack.repository.PatientAlarmScheduleRepository
 import com.example.medtrack.repository.PatientAuthApi
+import dagger.hilt.android.HiltAndroidApp
 
+@HiltAndroidApp
 class MedTrackApplication : Application() {
 
     private val applicationScope =

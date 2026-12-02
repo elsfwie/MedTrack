@@ -34,7 +34,10 @@ import com.example.medtrack.reminder.platform.ReminderIntents
 import com.example.medtrack.reminder.platform.ReminderOpenRequest
 import com.example.medtrack.reminder.platform.ReminderWork
 import com.example.medtrack.ui.theme.MedTrackTheme
+import dagger.hilt.android.AndroidEntryPoint
 
+
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val app: MedTrackApplication

@@ -96,6 +96,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.medtrack.repository.ManagedMedicationRepository
 import com.example.medtrack.ui.screens.patients.AddScheduleScreen
 import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
+import androidx.compose.runtime.remember
 
 @Composable
 fun MedTrackNavigation() {
@@ -334,10 +335,10 @@ private fun MedTrackGraph(
 
             // Rute Verifikasi Umur Pasien (dijalankan saat masih logged out:
             // kode + umur diverifikasi sebelum sesi pasien dibuat).
-            composable(NavRoute.PatientVerifyAge.route) {
+            composable(NavRoute.PatientVerifyAge.route) { backStackEntry ->
                 // VM yang sama dengan layar login pasien, supaya kode yang
                 // sudah diketik tetap ada saat verifikasi umur dijalankan.
-                val loginEntry = remember {
+                val loginEntry = remember(backStackEntry) {
                     navController.getBackStackEntry(NavRoute.PatientLogin.route)
                 }
                 val model: PatientLoginViewModel = viewModel(

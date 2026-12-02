@@ -18,7 +18,7 @@ SUPABASE_URL = os.getenv("supabase_url")
 SERVICE_ROLE = os.getenv("supabase_service_role")
 
 # service key never leaves this backend
-HEADERS = {"apikey": SERVICE_ROLE, "Authorization": f"Bearer {SERVICE_ROLE}"}
+HEADERS = {"apikey": SERVICE_ROLE}
 
 
 class RegisterIn(BaseModel):
