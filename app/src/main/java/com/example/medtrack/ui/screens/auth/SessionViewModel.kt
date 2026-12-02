@@ -12,15 +12,15 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 
-@HiltViewModel
-data class SessionUiState @Inject constructor(
+data class SessionUiState(
     val showLogoutDialog: Boolean = false,
     val isLoggingOut: Boolean = false,
     val logoutError: String? = null,
     val isLoggedOut: Boolean = false
 )
 
-class SessionViewModel(
+@HiltViewModel
+class SessionViewModel @Inject constructor(
     private val authRepository: AuthRepository
 ) : ViewModel() {
 

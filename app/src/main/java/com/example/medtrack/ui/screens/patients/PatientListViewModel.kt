@@ -19,15 +19,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-@HiltViewModel
-data class PatientListUiState @Inject constructor(
+data class PatientListUiState(
     val loading: Boolean = true,
     val patients: List<PatientListItem> = emptyList(),
     val sharedPatients: List<PatientListItem> = emptyList(),
     val error: String? = null
 )
 
-class PatientListViewModel(
+@HiltViewModel
+class PatientListViewModel @Inject constructor(
     private val repository: PatientRepository,
     private val sharingRepository: SharingRepository
 ) : ViewModel() {
