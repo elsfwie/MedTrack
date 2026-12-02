@@ -56,8 +56,8 @@ private fun PatientFieldLabel(text: String) {
 @Composable
 fun EditPatientProfileScreen(
     initialData: PatientFormData,
-    isSaving: Boolean,
-    errorMessage: String?,
+    isSaving: Boolean = false,
+    errorMessage: String? = null,
     onBackClick: () -> Unit,
     onSave: (PatientFormData) -> Unit
 ) {
@@ -111,7 +111,6 @@ fun EditPatientProfileScreen(
                 Button(
                     onClick = {
                         if (isFormValid && !isSaving) {
-                            isSaving = true
                             onSave(
                                 PatientFormData(
                                     name = name.trim(),

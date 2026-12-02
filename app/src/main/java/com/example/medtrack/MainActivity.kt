@@ -23,19 +23,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.example.medtrack.alarm.PatientAlarmNotification
 import com.example.medtrack.alarm.PatientAlarmWork
 import com.example.medtrack.model.AuthSession
 import com.example.medtrack.model.UserRole
 import com.example.medtrack.navigation.MedTrackNavigation
-import com.example.medtrack.ui.components.StatusDot
 import com.example.medtrack.reminder.platform.ReminderIntents
 import com.example.medtrack.reminder.platform.ReminderOpenRequest
-import com.example.medtrack.reminder.platform.ReminderWork
+import com.example.medtrack.ui.components.StatusDot
 import com.example.medtrack.ui.theme.MedTrackTheme
 import dagger.hilt.android.AndroidEntryPoint
-
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -48,6 +45,21 @@ class MainActivity : ComponentActivity() {
 
     private var exactAllowed by
     mutableStateOf(false)
+
+    var pendingReminderOpen by
+    mutableStateOf<ReminderOpenRequest?>(null)
+        private set
+
+    fun consumeReminderOpenRequest() {
+        pendingReminderOpen = null
+    }
+
+    private fun captureReminderOpenRequest(intent: Intent?) {
+        val request = ReminderIntents.readOpenRequest(intent)
+        if (request != null) {
+            pendingReminderOpen = request
+        }
+    }
 
     private val requestNotification =
         registerForActivityResult(
@@ -62,6 +74,7 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onCreate(savedInstanceState)
 
+        captureReminderOpenRequest(intent)
         enableEdgeToEdge()
         refresh()
 
@@ -139,7 +152,10 @@ class MainActivity : ComponentActivity() {
                     Box(
                         Modifier.weight(1f)
                     ) {
-                        MedTrackNavigation()
+                        MedTrackNavigation(
+                            pendingReminderOpen = pendingReminderOpen,
+                            onConsumeReminderOpen = ::consumeReminderOpenRequest
+                        )
 
                         // Indikator backend, melayang di kanan atas di semua layar.
                         StatusDot(
@@ -163,6 +179,7 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onNewIntent(intent)
         setIntent(intent)
+        captureReminderOpenRequest(intent)
     }
 
     private fun refresh() {

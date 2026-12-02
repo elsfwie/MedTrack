@@ -84,9 +84,13 @@ import com.example.medtrack.ui.screens.patients.AddScheduleScreen
 import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.medtrack.ui.screens.patients.EditPatientProfileViewModel
+import com.example.medtrack.reminder.platform.ReminderOpenRequest
 
 @Composable
-fun MedTrackNavigation() {
+fun MedTrackNavigation(
+    pendingReminderOpen: ReminderOpenRequest? = null,
+    onConsumeReminderOpen: () -> Unit = {}
+) {
     val application =
         LocalContext.current.applicationContext as MedTrackApplication
 
@@ -95,6 +99,13 @@ fun MedTrackNavigation() {
     val appViewModel: AppViewModel = hiltViewModel()
 
     val uiState by appViewModel.uiState.collectAsStateWithLifecycle()
+
+    // Jika status SignedOut dan ada request notifikasi, consume supaya tidak nyangkut
+    LaunchedEffect(uiState, pendingReminderOpen) {
+        if (uiState is AppUiState.SignedOut && pendingReminderOpen != null) {
+            onConsumeReminderOpen()
+        }
+    }
 
     when (val state = uiState) {
         is AppUiState.CheckingSession -> {
@@ -132,7 +143,9 @@ fun MedTrackNavigation() {
                 MedTrackGraph(
                     application = application,
                     authRepository = authRepository,
-                    user = state.user
+                    user = state.user,
+                    pendingReminderOpen = pendingReminderOpen,
+                    onConsumeReminderOpen = onConsumeReminderOpen
                 )
             }
         }
@@ -143,7 +156,9 @@ fun MedTrackNavigation() {
 private fun MedTrackGraph(
     application: MedTrackApplication,
     authRepository: AuthRepository,
-    user: AuthUser?
+    user: AuthUser?,
+    pendingReminderOpen: ReminderOpenRequest? = null,
+    onConsumeReminderOpen: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -152,6 +167,42 @@ private fun MedTrackGraph(
         mutableStateOf(areNotificationsEnabled(context))
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(user, pendingReminderOpen) {
+        val request = pendingReminderOpen ?: return@LaunchedEffect
+        if (user == null) return@LaunchedEffect
+
+        try {
+            // 2. Verifikasi pemilik aktif
+            if (request.key.ownerId != user.id) {
+                return@LaunchedEffect
+            }
+
+            // 3. Baca jadwal terbaru dari ReminderRepository
+            val candidate = application.reminderRepository.getReminder(request.key.scheduleId)
+
+            // 4. Verifikasi keberadaan, akses owner, & kecocokan occurrence
+            val isValidOccurrence = candidate != null &&
+                    candidate.key.ownerId == user.id &&
+                    (request.triggerAtMillis <= 0L || candidate.triggerAtMillis == request.triggerAtMillis)
+
+            if (isValidOccurrence) {
+                // 5. Navigasi ke tujuan yang disepakati
+                val targetRoute = if (user.role == UserRole.CAREGIVER) {
+                    NavRoute.CaregiverHome.route
+                } else {
+                    NavRoute.PatientHome.route
+                }
+
+                navController.navigate(targetRoute) {
+                    launchSingleTop = true
+                }
+            }
+        } finally {
+            // 6. Selalu consume request setelah diproses
+            onConsumeReminderOpen()
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -349,8 +400,6 @@ private fun MedTrackGraph(
         } else if (user.role == UserRole.CAREGIVER) {
             composable(NavRoute.EditCaregiverProfile.route) {
                 EditCaregiverProfileScreen(
-                    user = user,
-                    repository = application.localDataRepository,
                     onBackClick = { navController.popBackStack() }
                 )
             }

@@ -21,19 +21,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.medtrack.model.AuthUser
-import com.example.medtrack.repository.LocalDataRepository
 import com.example.medtrack.ui.components.Header
 
 @Composable
 fun EditCaregiverProfileScreen(
-    user: AuthUser,
-    repository: LocalDataRepository,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    viewModel: CaregiverProfileViewModel = hiltViewModel()
 ) {
-    val model = caregiverProfileViewModel(user, repository)
-    val state by model.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.isSaved) {
         if (state.isSaved) {
@@ -75,7 +72,7 @@ fun EditCaregiverProfileScreen(
 
                 OutlinedTextField(
                     value = state.name,
-                    onValueChange = model::onNameChanged,
+                    onValueChange = viewModel::onNameChanged,
                     label = { Text("Name") },
                     enabled = canEdit,
                     singleLine = true,
@@ -92,7 +89,7 @@ fun EditCaregiverProfileScreen(
 
                 OutlinedTextField(
                     value = state.email,
-                    onValueChange = model::onEmailChanged,
+                    onValueChange = viewModel::onEmailChanged,
                     label = { Text("Email") },
                     enabled = canEdit,
                     singleLine = true,
@@ -118,7 +115,7 @@ fun EditCaregiverProfileScreen(
                 }
 
                 Button(
-                    onClick = model::save,
+                    onClick = viewModel::save,
                     enabled = canEdit,
                     modifier = Modifier.fillMaxWidth()
                 ) {
