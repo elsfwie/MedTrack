@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.PatientRepository
 import com.example.medtrack.repository.SharingRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,8 +17,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
-data class PatientListUiState(
+@HiltViewModel
+data class PatientListUiState @Inject constructor(
     val loading: Boolean = true,
     val patients: List<PatientListItem> = emptyList(),
     val sharedPatients: List<PatientListItem> = emptyList(),

@@ -11,10 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModelProvider
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
+import javax.inject.Inject
 
-
-class AddPatientViewModel(
+@HiltViewModel
+class AddPatientViewModel @Inject constructor(
     private val repository: PatientRepository
 ) : ViewModel() {
 

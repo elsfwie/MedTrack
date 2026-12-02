@@ -3,13 +3,17 @@ package com.example.medtrack.ui.screens.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.medtrack.repository.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
-data class SessionUiState(
+
+@HiltViewModel
+data class SessionUiState @Inject constructor(
     val showLogoutDialog: Boolean = false,
     val isLoggingOut: Boolean = false,
     val logoutError: String? = null,

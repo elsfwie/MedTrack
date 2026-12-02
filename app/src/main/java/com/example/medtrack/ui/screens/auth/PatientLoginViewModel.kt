@@ -2,17 +2,22 @@ package com.example.medtrack.ui.screens.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.medtrack.di.PatientDeviceIdentifier
 import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.validation.AuthValidator
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
-class PatientLoginViewModel(
+
+@HiltViewModel
+class PatientLoginViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val deviceId: String
+    @PatientDeviceIdentifier private val deviceId: String
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PatientLoginUiState())
