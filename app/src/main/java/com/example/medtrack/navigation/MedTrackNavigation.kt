@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +86,7 @@ import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.medtrack.ui.screens.patients.EditPatientProfileViewModel
 import com.example.medtrack.reminder.platform.ReminderOpenRequest
+import kotlinx.coroutines.launch
 
 @Composable
 fun MedTrackNavigation(
@@ -596,8 +598,10 @@ private fun MedTrackGraph(
                     }
                 )
             ) { entry ->
+                val patientId = entry.arguments?.getString("patientId").orEmpty()
                 val model: AddDailyMedicationViewModel = hiltViewModel()
                 val state by model.state.collectAsStateWithLifecycle()
+                val scope = rememberCoroutineScope()
 
                 LaunchedEffect(state.saved) {
                     if (state.saved) {
@@ -616,11 +620,39 @@ private fun MedTrackGraph(
                 AddScheduleScreen(
                     onBackClick = { navController.popBackStack() },
                     onSaveSchedule = { schedule ->
-                        model.save(
-                            schedule.medicineName,
-                            schedule.dosage,
-                            schedule.reminderTimes.firstOrNull { it != "Set time" }.orEmpty()
-                        )
+                        val validTimes = schedule.reminderTimes
+                            .filter { it != "Set time" && it.isNotBlank() }
+                        val firstTime = validTimes.firstOrNull().orEmpty()
+
+                        scope.launch {
+                            // Simpan ke repository jadwal lokal agar alarm & notifikasi langsung terjadwal.
+                            runCatching {
+                                if (patientId.isNotBlank() && validTimes.isNotEmpty()) {
+                                    application.patientScheduleRepository.create(
+                                        patientId = patientId,
+                                        draft = com.example.medtrack.model.PatientScheduleDraft(
+                                            medicineName = schedule.medicineName,
+                                            dose = schedule.dosage,
+                                            dosageForm = schedule.dosageForm,
+                                            days = schedule.selectedDays.map { it + 1 }.toSet(),
+                                            frequency = validTimes.size,
+                                            reminderTimes = validTimes
+                                        )
+                                    )
+                                }
+                            }
+
+                            if (!BackendApi.useDummy && !BackendApi.token.isNullOrBlank()) {
+                                model.save(
+                                    schedule.medicineName,
+                                    schedule.dosage,
+                                    firstTime
+                                )
+                            } else {
+                                Toast.makeText(context, "Schedule saved", Toast.LENGTH_SHORT).show()
+                                navController.popBackStack()
+                            }
+                        }
                     }
                 )
             }
