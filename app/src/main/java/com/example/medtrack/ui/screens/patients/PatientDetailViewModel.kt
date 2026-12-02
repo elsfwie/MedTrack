@@ -1,5 +1,6 @@
 package com.example.medtrack.ui.screens.patients
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.medtrack.repository.BackendApi
@@ -11,12 +12,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModelProvider
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
+import javax.inject.Inject
 
-class PatientDetailViewModel(
-    private val patientId: String,
+@HiltViewModel
+class PatientDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
     private val repository: PatientRepository
 ) : ViewModel() {
+
+    private val patientId: String =
+        checkNotNull(savedStateHandle["patientId"])
 
     private val _uiState = MutableStateFlow(PatientDetailUiState())
     val uiState = _uiState.asStateFlow()
@@ -94,25 +101,6 @@ class PatientDetailViewModel(
             } catch (exception: Exception) {
                 // pasien belum punya kode di backend, dialog tetap bisa dibuka
             }
-        }
-    }
-
-    class Factory(
-        private val patientId: String,
-        private val repository: PatientRepository
-    ) : ViewModelProvider.Factory {
-
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>
-        ): T {
-            require(
-                modelClass.isAssignableFrom(
-                    PatientDetailViewModel::class.java
-                )
-            )
-
-            @Suppress("UNCHECKED_CAST")
-            return PatientDetailViewModel(patientId, repository) as T
         }
     }
 }

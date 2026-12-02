@@ -484,15 +484,7 @@ private fun MedTrackGraph(
                 val currentPatientId = patientId ?: ""
 
                 // Data pasien asli dari database lokal + kode klaim dari backend.
-                val detailModel: PatientDetailViewModel = viewModel(
-                    key = currentPatientId,
-                    factory = remember(application.patientRepository, currentPatientId) {
-                        PatientDetailViewModel.Factory(
-                            patientId = currentPatientId,
-                            repository = application.patientRepository
-                        )
-                    }
-                )
+                val detailModel: PatientDetailViewModel = hiltViewModel()
                 val detailState by detailModel.uiState.collectAsStateWithLifecycle()
 
                 // balik dari Edit Profile -> muat ulang data pasien
