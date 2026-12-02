@@ -11,13 +11,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.flow.flow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,9 +25,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import androidx.navigation.NavHostController
@@ -56,7 +51,6 @@ import com.example.medtrack.ui.app.AppUiState
 import com.example.medtrack.ui.app.AppViewModel
 import com.example.medtrack.ui.components.DashboardLeaveHandler
 import com.example.medtrack.ui.components.LogoutConfirmDialog
-import com.example.medtrack.ui.components.OfflinePopup
 import com.example.medtrack.ui.components.SharePatientModal
 import com.example.medtrack.ui.screens.auth.CaregiverLoginScreen
 import com.example.medtrack.ui.screens.auth.CaregiverRegisterScreen
@@ -76,7 +70,6 @@ import com.example.medtrack.ui.screens.patients.EditPatientProfileScreen
 import com.example.medtrack.ui.screens.patients.PatientDetailsData
 import com.example.medtrack.ui.screens.patients.PatientDetailsScreen
 import com.example.medtrack.ui.screens.patients.PatientDetailViewModel
-import com.example.medtrack.ui.screens.patients.PatientFormData
 import com.example.medtrack.ui.screens.patients.PatientScheduleItem
 import com.example.medtrack.ui.screens.patients.PatientListViewModel
 import com.example.medtrack.ui.screens.patients.PatientVerifyAgeScreen
@@ -87,12 +80,8 @@ import com.example.medtrack.ui.screens.shared.CaregiverSharedScreen
 import com.example.medtrack.ui.screens.shared.CaregiverSharedViewModel
 import com.example.medtrack.ui.screens.shared.PatientSharedScreen
 import com.example.medtrack.ui.screens.splash.SplashScreen
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.medtrack.repository.ManagedMedicationRepository
 import com.example.medtrack.ui.screens.patients.AddScheduleScreen
 import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
-import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.medtrack.ui.screens.patients.EditPatientProfileViewModel
 
@@ -558,10 +547,6 @@ private fun MedTrackGraph(
                     }
                 )
             ) { entry ->
-                val patientId = entry.arguments
-                    ?.getString("patientId")
-                    .orEmpty()
-
                 val model: AddDailyMedicationViewModel = hiltViewModel()
                 val state by model.state.collectAsStateWithLifecycle()
 
@@ -646,8 +631,7 @@ private fun MedTrackGraph(
                 DashboardLeaveHandler()
 
                 DashboardRoute(
-                    user = user,
-                    repository = application.localDataRepository,
+                    role = user.role,
                     onItemSelected = onCaregiverTab
                 )
             }
@@ -676,15 +660,12 @@ private fun MedTrackGraph(
                 }
 
                 CaregiverProfileRoute(
-                    user = user,
-                    repository = application.localDataRepository,
                     onItemSelected = { index ->
                         if (!state.isLoggingOut && !state.isLoggedOut) {
                             onCaregiverTab(index)
                         }
                     },
                     onLogoutClick = model::requestLogout,
-
                     onEditProfileClick = {
                         if (!state.isLoggingOut && !state.isLoggedOut) {
                             navController.navigate(
@@ -724,16 +705,8 @@ private fun MedTrackGraph(
             composable(NavRoute.PatientHome.route) {
                 DashboardLeaveHandler()
 
-                val patientMedsFlow = remember(user) {
-                    flow {
-                        emit(application.patientAlarmSchedules.refresh(user))
-                    }
-                }
-
                 DashboardRoute(
-                    user = user,
-                    repository = application.localDataRepository,
-                    remoteSchedules = patientMedsFlow,
+                    role = user.role,
                     onItemSelected = onPatientTab
                 )
             }

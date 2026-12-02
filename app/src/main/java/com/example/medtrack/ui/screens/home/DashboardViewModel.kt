@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
+import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.repository.LocalDataRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,6 +19,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import javax.inject.Inject
 
 data class DashboardUiState(
     val date: LocalDate = LocalDate.now(),
@@ -26,11 +31,11 @@ data class DashboardUiState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class DashboardViewModel(
-    private val user: AuthUser,
+@HiltViewModel
+class DashboardViewModel @Inject constructor(
+    private val authRepository: AuthRepository,
     private val repository: LocalDataRepository,
-    private val savedStateHandle: SavedStateHandle,
-    private val remoteSchedules: Flow<List<MedicationSchedule>>? = null
+    private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
     private val selectedEpochDay = savedStateHandle.getStateFlow(
@@ -39,35 +44,43 @@ class DashboardViewModel(
     )
 
     val uiState: StateFlow<DashboardUiState> =
-        selectedEpochDay.flatMapLatest { epochDay ->
-            val date = LocalDate.ofEpochDay(epochDay)
-            val schedules = remoteSchedules
-                ?: repository.observeSchedules(user, date)
-
-            schedules
-                .map { medications ->
+        combine(authRepository.currentUser, selectedEpochDay) { user, epochDay ->
+            user to LocalDate.ofEpochDay(epochDay)
+        }.flatMapLatest { (user, date) ->
+            if (user == null) {
+                flowOf(
                     DashboardUiState(
                         date = date,
                         isLoading = false,
-                        medications = medications
+                        medications = emptyList()
                     )
-                }
-                .onStart {
-                    emit(DashboardUiState(date = date))
-                }
-                .catch { exception ->
-                    if (exception is CancellationException) {
-                        throw exception
-                    }
-
-                    emit(
+                )
+            } else {
+                repository.observeSchedules(user, date)
+                    .map { medications ->
                         DashboardUiState(
                             date = date,
                             isLoading = false,
-                            error = "Unable to load data"
+                            medications = medications
                         )
-                    )
-                }
+                    }
+                    .onStart {
+                        emit(DashboardUiState(date = date))
+                    }
+                    .catch { exception ->
+                        if (exception is CancellationException) {
+                            throw exception
+                        }
+
+                        emit(
+                            DashboardUiState(
+                                date = date,
+                                isLoading = false,
+                                error = "Unable to load data"
+                            )
+                        )
+                    }
+            }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),

@@ -2,18 +2,24 @@ package com.example.medtrack.ui.screens.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.UserProfile
+import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.LocalDataRepository
 import com.example.medtrack.validation.AuthValidator
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 data class CaregiverProfileUiState(
     val profile: UserProfile? = null,
@@ -27,8 +33,10 @@ data class CaregiverProfileUiState(
     val isSaved: Boolean = false
 )
 
-class CaregiverProfileViewModel(
-    private val user: AuthUser,
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class CaregiverProfileViewModel @Inject constructor(
+    private val authRepository: AuthRepository,
     private val repository: LocalDataRepository
 ) : ViewModel() {
 
@@ -38,37 +46,42 @@ class CaregiverProfileViewModel(
     init {
         viewModelScope.launch {
             try {
-                repository.observeProfile(user).collect { profile ->
-                    _uiState.update { current ->
-                        if (profile == null) {
-                            current.copy(
-                                profile = null,
-                                isLoading = false,
-                                error = "Profile was not found."
-                            )
-                        } else {
-                            // draft ikut data terbaru kalau user belum mengetik
-                            val initializeDraft = current.profile == null ||
-                                (current.name == current.profile.name &&
-                                    current.email == current.profile.email)
-                            current.copy(
-                                profile = profile,
-                                isLoading = false,
-                                name = if (initializeDraft) {
-                                    profile.name
-                                } else {
-                                    current.name
-                                },
-                                email = if (initializeDraft) {
-                                    profile.email
-                                } else {
-                                    current.email
-                                },
-                                error = null
-                            )
+                authRepository.currentUser
+                    .filterNotNull()
+                    .flatMapLatest { user ->
+                        repository.observeProfile(user)
+                    }
+                    .collect { profile ->
+                        _uiState.update { current ->
+                            if (profile == null) {
+                                current.copy(
+                                    profile = null,
+                                    isLoading = false,
+                                    error = "Profile was not found."
+                                )
+                            } else {
+                                // draft ikut data terbaru kalau user belum mengetik
+                                val initializeDraft = current.profile == null ||
+                                        (current.name == current.profile.name &&
+                                                current.email == current.profile.email)
+                                current.copy(
+                                    profile = profile,
+                                    isLoading = false,
+                                    name = if (initializeDraft) {
+                                        profile.name
+                                    } else {
+                                        current.name
+                                    },
+                                    email = if (initializeDraft) {
+                                        profile.email
+                                    } else {
+                                        current.email
+                                    },
+                                    error = null
+                                )
+                            }
                         }
                     }
-                }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
@@ -86,17 +99,21 @@ class CaregiverProfileViewModel(
         // sinkron profil dari backend
         if (backendActive()) {
             viewModelScope.launch {
-                BackendApi.dataVersion.collect {
-                    try {
-                        repository.observeProfile(user).first() // pastikan baris ada
-                        val (name, email) = BackendApi.getMyProfile()
-                        repository.updateCaregiverProfile(user.id, name, email)
-                    } catch (exception: CancellationException) {
-                        throw exception
-                    } catch (exception: Exception) {
-                        // backend mati, pakai lokal
+                combine(
+                    authRepository.currentUser.filterNotNull(),
+                    BackendApi.dataVersion
+                ) { user, _ -> user }
+                    .collectLatest { user ->
+                        try {
+                            repository.observeProfile(user).first() // pastikan baris ada
+                            val (name, email) = BackendApi.getMyProfile()
+                            repository.updateCaregiverProfile(user.id, name, email)
+                        } catch (exception: CancellationException) {
+                            throw exception
+                        } catch (exception: Exception) {
+                            // backend mati, pakai lokal
+                        }
                     }
-                }
             }
         }
     }
@@ -152,17 +169,25 @@ class CaregiverProfileViewModel(
 
         viewModelScope.launch {
             try {
+                val activeUser = authRepository.currentUser.first()
+                if (activeUser == null) {
+                    _uiState.update {
+                        it.copy(error = "Session expired. Please sign in again.")
+                    }
+                    return@launch
+                }
+
                 if (backendActive()) {
                     // simpan ke backend dulu, Room cuma salin balasannya
                     val (savedName, savedEmail) = BackendApi.updateMyName(name)
                     repository.updateCaregiverProfile(
-                        userId = user.id,
+                        userId = activeUser.id,
                         name = savedName,
                         email = savedEmail
                     )
                 } else {
                     repository.updateCaregiverProfile(
-                        userId = user.id,
+                        userId = activeUser.id,
                         name = name,
                         email = email
                     )

@@ -11,44 +11,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.createSavedStateHandle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
 import com.example.medtrack.model.UserRole
-import com.example.medtrack.repository.LocalDataRepository
-import kotlinx.coroutines.flow.Flow
 
 @Composable
 fun DashboardRoute(
-    user: AuthUser,
-    repository: LocalDataRepository,
-    onItemSelected: (Int) -> Unit,
-    remoteSchedules: Flow<List<MedicationSchedule>>? = null
+    role: UserRole,
+    onItemSelected: (Int) -> Unit
 ) {
-    val factory = remember(user.id, repository, remoteSchedules) {
-        viewModelFactory {
-            initializer {
-                DashboardViewModel(
-                    user = user,
-                    repository = repository,
-                    savedStateHandle = createSavedStateHandle(),
-                    remoteSchedules = remoteSchedules
-                )
-            }
-        }
-    }
-
-    val model: DashboardViewModel = viewModel(factory = factory)
+    val model: DashboardViewModel = hiltViewModel()
     val state by model.uiState.collectAsStateWithLifecycle()
 
-    if (user.role == UserRole.CAREGIVER) {
+    if (role == UserRole.CAREGIVER) {
         CaregiverHomeScreen(
             uiState = state,
             onDateSelected = model::selectDate,
