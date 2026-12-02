@@ -1,6 +1,8 @@
 package com.example.medtrack.repository
 
-class ManagedMedicationRepository {
+import javax.inject.Inject
+
+class ManagedMedicationRepository @Inject constructor(){
 
     suspend fun create(
         patientId: String,

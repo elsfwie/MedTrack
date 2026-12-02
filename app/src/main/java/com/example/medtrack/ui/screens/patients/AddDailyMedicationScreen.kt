@@ -37,49 +37,6 @@ data class AddDailyMedicationState(
     val error: String? = null
 )
 
-class AddDailyMedicationViewModel(
-    private val patientId: String,
-    private val repository: ManagedMedicationRepository
-) : ViewModel() {
-
-    private val mutableState = MutableStateFlow(AddDailyMedicationState())
-    val state = mutableState.asStateFlow()
-
-    fun save(name: String, dose: String, time: String) {
-        if (mutableState.value.saving || mutableState.value.saved) return
-
-        mutableState.value = AddDailyMedicationState(saving = true)
-
-        viewModelScope.launch {
-            try {
-                repository.create(
-                    patientId = patientId,
-                    name = name,
-                    dose = dose,
-                    time = time
-                )
-                mutableState.value = AddDailyMedicationState(saved = true)
-            } catch (exception: CancellationException) {
-                mutableState.value = AddDailyMedicationState()
-                throw exception
-            } catch (exception: Exception) {
-                val message = when (exception) {
-                    is IOException ->
-                        "Koneksi terputus. Periksa daftar jadwal sebelum mencoba lagi."
-
-                    is IllegalArgumentException,
-                    is IllegalStateException -> exception.message
-
-                    else -> null
-                }
-
-                mutableState.value = AddDailyMedicationState(
-                    error = message ?: "Jadwal gagal disimpan."
-                )
-            }
-        }
-    }
-}
 
 @Composable
 fun AddDailyMedicationScreen(

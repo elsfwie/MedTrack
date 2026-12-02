@@ -562,21 +562,7 @@ private fun MedTrackGraph(
                     ?.getString("patientId")
                     .orEmpty()
 
-                val factory = remember(patientId) {
-                    val repository = ManagedMedicationRepository()
-
-                    viewModelFactory {
-                        initializer {
-                            AddDailyMedicationViewModel(
-                                patientId = patientId,
-                                repository = repository
-                            )
-                        }
-                    }
-                }
-
-                val model: AddDailyMedicationViewModel =
-                    viewModel(factory = factory)
+                val model: AddDailyMedicationViewModel = hiltViewModel()
                 val state by model.state.collectAsStateWithLifecycle()
 
                 LaunchedEffect(state.saved) {
