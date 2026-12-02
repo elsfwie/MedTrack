@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -93,6 +94,7 @@ import com.example.medtrack.ui.screens.patients.AddScheduleScreen
 import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
 import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.medtrack.ui.screens.patients.EditPatientProfileViewModel
 
 @Composable
 fun MedTrackNavigation() {
@@ -292,8 +294,8 @@ private fun MedTrackGraph(
                 )
             }
 
-            composable(NavRoute.PatientLogin.route) {
-                val loginEntry = remember {
+            composable(NavRoute.PatientLogin.route) { backStackEntry ->
+                val loginEntry = remember(backStackEntry) {
                     navController.getBackStackEntry(NavRoute.PatientLogin.route)
                 }
 
@@ -321,7 +323,7 @@ private fun MedTrackGraph(
             composable(NavRoute.PatientVerifyAge.route) { backStackEntry ->
                 // VM yang sama dengan layar login pasien, supaya kode yang
                 // sudah diketik tetap ada saat verifikasi umur dijalankan.
-                val loginEntry = remember {
+                val loginEntry = remember(backStackEntry) {
                     navController.getBackStackEntry(NavRoute.PatientLogin.route)
                 }
 
@@ -616,85 +618,28 @@ private fun MedTrackGraph(
             composable(
                 route = NavRoute.EditPatientProfile.route,
                 arguments = listOf(navArgument("patientId") { type = NavType.StringType })
-            ) { backStackEntry ->
-                val editPatientId = backStackEntry.arguments?.getString("patientId") ?: ""
-                val editScope = rememberCoroutineScope()
+            ) {
+                val editModel: EditPatientProfileViewModel = hiltViewModel()
+                val editState by editModel.uiState.collectAsStateWithLifecycle()
 
-                // Data pasien asli dari database (backend dulu, fallback lokal).
-                var editFormData by remember { mutableStateOf<PatientFormData?>(null) }
-                LaunchedEffect(editPatientId) {
-                    val patient = application.patientRepository.getPatient(editPatientId)
-                    editFormData = PatientFormData(
-                        name = patient?.name.orEmpty(),
-                        gender = patient?.gender ?: "Not specified",
-                        age = patient?.age ?: 0,
-                        emergencyContactName = patient?.emergencyContactName.orEmpty(),
-                        emergencyContact = patient?.emergencyContact.orEmpty(),
-                        medicalNotes = patient?.medicalNotes.orEmpty()
-                    )
+                LaunchedEffect(editState.isSaved) {
+                    if (editState.isSaved) {
+                        navController.popBackStack()
+                    }
                 }
 
-                var pendingSave by remember { mutableStateOf<PatientFormData?>(null) }
-                val backendOffline by BackendApi.offline.collectAsState()
-                if (backendOffline) {
-                    OfflinePopup(
-                        onRetry = {
-                            BackendApi.offline.value = false
-                            pendingSave?.let { data ->
-                                editScope.launch {
-                                    try {
-                                        application.patientRepository.updatePatient(
-                                            patientId = editPatientId,
-                                            emergencyContactName = data.emergencyContactName,
-                                            name = data.name,
-                                            age = data.age,
-                                            emergencyContact = data.emergencyContact,
-                                            gender = data.gender,
-                                            medicalNotes = data.medicalNotes
-                                        )
-                                        navController.popBackStack()
-                                    } catch (exception: CancellationException) {
-                                        throw exception
-                                    } catch (exception: Exception) {
-                                        BackendApi.offline.value = true
-                                    }
-                                }
-                            }
-                        },
-                        onUseDummy = {
-                            BackendApi.offline.value = false
-                            navController.popBackStack()
-                        }
-                    )
-                }
-
-                val loadedForm = editFormData
-                if (loadedForm != null) {
-                    EditPatientProfileScreen(
-                        initialData = loadedForm,
-                        onBackClick = { navController.popBackStack() },
-                        onSave = { updatedData ->
-                            pendingSave = updatedData
-                            editScope.launch {
-                                try {
-                                    application.patientRepository.updatePatient(
-                                        patientId = editPatientId,
-                                        emergencyContactName = updatedData.emergencyContactName,
-                                        name = updatedData.name,
-                                        age = updatedData.age,
-                                        emergencyContact = updatedData.emergencyContact,
-                                        gender = updatedData.gender,
-                                        medicalNotes = updatedData.medicalNotes
-                                    )
-                                    navController.popBackStack()
-                                } catch (exception: CancellationException) {
-                                    throw exception
-                                } catch (exception: Exception) {
-                                    BackendApi.offline.value = true
-                                }
-                            }
-                        }
-                    )
+                if (editState.isLoading) {
+                    CircularProgressIndicator()
+                } else {
+                    editState.initialData?.let { data ->
+                        EditPatientProfileScreen(
+                            initialData = data,
+                            isSaving = editState.isSaving,
+                            errorMessage = editState.errorMessage,
+                            onBackClick = { navController.popBackStack() },
+                            onSave = editModel::save
+                        )
+                    }
                 }
             }
 

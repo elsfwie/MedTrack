@@ -56,6 +56,8 @@ private fun PatientFieldLabel(text: String) {
 @Composable
 fun EditPatientProfileScreen(
     initialData: PatientFormData,
+    isSaving: Boolean,
+    errorMessage: String?,
     onBackClick: () -> Unit,
     onSave: (PatientFormData) -> Unit
 ) {
@@ -79,9 +81,6 @@ fun EditPatientProfileScreen(
     }
     var showCountryMenu by remember { mutableStateOf(false) }
     var showGenderMenu by remember { mutableStateOf(false) }
-
-    // State Loading Save
-    var isSaving by remember { mutableStateOf(false) }
 
     val validAge = age.toIntOrNull()?.let { it in 0..150 } ?: false
     val maxLocalPhoneDigits = AuthValidator.maxLocalPhoneDigits(selectedCountry.code)
