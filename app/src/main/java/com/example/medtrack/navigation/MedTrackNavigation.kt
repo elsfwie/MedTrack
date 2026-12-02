@@ -53,7 +53,6 @@ import com.example.medtrack.repository.PatientMedicationAccessDenied
 import com.example.medtrack.repository.PatientProfileData
 import com.example.medtrack.ui.app.AppUiState
 import com.example.medtrack.ui.app.AppViewModel
-import com.example.medtrack.ui.app.AppViewModelFactory
 import com.example.medtrack.ui.components.DashboardLeaveHandler
 import com.example.medtrack.ui.components.LogoutConfirmDialog
 import com.example.medtrack.ui.components.OfflinePopup
@@ -61,15 +60,11 @@ import com.example.medtrack.ui.components.SharePatientModal
 import com.example.medtrack.ui.screens.auth.CaregiverLoginScreen
 import com.example.medtrack.ui.screens.auth.CaregiverRegisterScreen
 import com.example.medtrack.ui.screens.auth.LoginViewModel
-import com.example.medtrack.ui.screens.auth.LoginViewModelFactory
 import com.example.medtrack.ui.screens.auth.PatientLoginScreen
 import com.example.medtrack.ui.screens.auth.PatientLoginViewModel
-import com.example.medtrack.ui.screens.auth.PatientLoginViewModelFactory
 import com.example.medtrack.ui.screens.auth.RegisterViewModel
-import com.example.medtrack.ui.screens.auth.RegisterViewModelFactory
 import com.example.medtrack.ui.screens.auth.SelectRoleScreen
 import com.example.medtrack.ui.screens.auth.SessionViewModel
-import com.example.medtrack.ui.screens.auth.SessionViewModelFactory
 import com.example.medtrack.ui.screens.home.DashboardRoute
 import com.example.medtrack.ui.screens.notifications.NotificationScreen
 import com.example.medtrack.ui.screens.patients.AddPatientScreen
@@ -97,6 +92,7 @@ import com.example.medtrack.repository.ManagedMedicationRepository
 import com.example.medtrack.ui.screens.patients.AddScheduleScreen
 import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
 import androidx.compose.runtime.remember
+import androidx.hilt.navigation.compose.hiltViewModel
 
 @Composable
 fun MedTrackNavigation() {
@@ -105,11 +101,7 @@ fun MedTrackNavigation() {
 
     val authRepository = application.authRepository
 
-    val appViewModel: AppViewModel = viewModel(
-        factory = remember(authRepository) {
-            AppViewModelFactory(authRepository)
-        }
-    )
+    val appViewModel: AppViewModel = hiltViewModel()
 
     val uiState by appViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -257,11 +249,7 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.CaregiverLogin.route) {
-                val model: LoginViewModel = viewModel(
-                    factory = remember(authRepository) {
-                        LoginViewModelFactory(authRepository)
-                    }
-                )
+                val model: LoginViewModel = hiltViewModel()
 
                 val state by model.uiState.collectAsStateWithLifecycle()
 
@@ -284,11 +272,7 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.CaregiverRegister.route) {
-                val model: RegisterViewModel = viewModel(
-                    factory = remember(authRepository) {
-                        RegisterViewModelFactory(authRepository)
-                    }
-                )
+                val model: RegisterViewModel = hiltViewModel()
 
                 val state by model.uiState.collectAsStateWithLifecycle()
 
@@ -309,13 +293,12 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.PatientLogin.route) {
-                val model: PatientLoginViewModel = viewModel(
-                    factory = remember(authRepository) {
-                        PatientLoginViewModelFactory(
-                            authRepository = authRepository,
-                            deviceId = application.patientDeviceId
-                        )
-                    }
+                val loginEntry = remember {
+                    navController.getBackStackEntry(NavRoute.PatientLogin.route)
+                }
+
+                val model: PatientLoginViewModel = hiltViewModel(
+                    viewModelStoreOwner = loginEntry
                 )
 
                 val state by model.uiState.collectAsStateWithLifecycle()
@@ -338,17 +321,12 @@ private fun MedTrackGraph(
             composable(NavRoute.PatientVerifyAge.route) { backStackEntry ->
                 // VM yang sama dengan layar login pasien, supaya kode yang
                 // sudah diketik tetap ada saat verifikasi umur dijalankan.
-                val loginEntry = remember(backStackEntry) {
+                val loginEntry = remember {
                     navController.getBackStackEntry(NavRoute.PatientLogin.route)
                 }
-                val model: PatientLoginViewModel = viewModel(
-                    viewModelStoreOwner = loginEntry,
-                    factory = remember(authRepository) {
-                        PatientLoginViewModelFactory(
-                            authRepository = authRepository,
-                            deviceId = application.patientDeviceId
-                        )
-                    }
+
+                val model: PatientLoginViewModel = hiltViewModel(
+                    viewModelStoreOwner = loginEntry
                 )
 
                 val state by model.uiState.collectAsStateWithLifecycle()
@@ -388,17 +366,8 @@ private fun MedTrackGraph(
             composable(NavRoute.Patient.route) {
                 var showShareModal by remember { mutableStateOf(false) }
                 var selectedPatientIds by remember { mutableStateOf<List<String>>(emptyList()) }
-                val patientListModel: PatientListViewModel = viewModel(
-                    key = "patient-list-${user.id}",
-                    factory = remember(
-                        application.patientRepository,
-                        application.sharingRepository
-                    ) {
-                        PatientListViewModel.Factory(
-                            repository = application.patientRepository,
-                            sharingRepository = application.sharingRepository
-                        )
-                    }
+                val patientListModel: PatientListViewModel = hiltViewModel(
+                    key = "patient-list-${user.id}"
                 )
 
                 val dummyCaregivers = remember {
@@ -465,13 +434,7 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.AddPatient.route) {
-                val addPatientModel: AddPatientViewModel = viewModel(
-                    factory = remember(application.patientRepository) {
-                        AddPatientViewModel.Factory(
-                            application.patientRepository
-                        )
-                    }
-                )
+                val addPatientModel: AddPatientViewModel = hiltViewModel()
 
                 val addPatientState by addPatientModel.uiState
                     .collectAsStateWithLifecycle()
@@ -736,13 +699,7 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.CaregiverShared.route) {
-                val sharedViewModel: CaregiverSharedViewModel = viewModel(
-                    factory = remember(application.sharingRepository) {
-                        CaregiverSharedViewModel.Factory(
-                            application.sharingRepository
-                        )
-                    }
-                )
+                val sharedViewModel: CaregiverSharedViewModel = hiltViewModel()
                 val sharedUiState by sharedViewModel.uiState.collectAsStateWithLifecycle()
 
                 CaregiverSharedScreen(
@@ -773,11 +730,7 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.CaregiverProfile.route) {
-                val model: SessionViewModel = viewModel(
-                    factory = remember(authRepository) {
-                        SessionViewModelFactory(authRepository)
-                    }
-                )
+                val model: SessionViewModel = hiltViewModel()
 
                 val state by model.uiState.collectAsStateWithLifecycle()
 
@@ -864,11 +817,8 @@ private fun MedTrackGraph(
 
 
             composable(NavRoute.PatientProfile.route) {
-                val model: SessionViewModel = viewModel(
-                    factory = remember(authRepository) {
-                        SessionViewModelFactory(authRepository)
-                    }
-                )
+                val model: SessionViewModel = hiltViewModel()
+
 
                 val state by model.uiState.collectAsStateWithLifecycle()
 

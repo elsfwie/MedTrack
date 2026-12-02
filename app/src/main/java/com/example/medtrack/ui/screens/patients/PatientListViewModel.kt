@@ -125,26 +125,5 @@ class PatientListViewModel(
             }
         }
     }
-
-    class Factory(
-        private val repository: PatientRepository,
-        private val sharingRepository: SharingRepository
-    ) : ViewModelProvider.Factory {
-
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>
-        ): T {
-            require(
-                modelClass.isAssignableFrom(
-                    PatientListViewModel::class.java
-                )
-            )
-
-            @Suppress("UNCHECKED_CAST")
-            return PatientListViewModel(
-                repository = repository,
-                sharingRepository = sharingRepository
-            ) as T
-        }
-    }
+    
 }

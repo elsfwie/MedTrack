@@ -237,22 +237,4 @@ class AddPatientViewModel @Inject constructor(
         // jalankan validasi dan simpan data.
         submit()
     }
-
-    class Factory(
-        private val repository: PatientRepository
-    ) : ViewModelProvider.Factory {
-
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>
-        ): T {
-            require(
-                modelClass.isAssignableFrom(
-                    AddPatientViewModel::class.java
-                )
-            )
-
-            @Suppress("UNCHECKED_CAST")
-            return AddPatientViewModel(repository) as T
-        }
-    }
 }

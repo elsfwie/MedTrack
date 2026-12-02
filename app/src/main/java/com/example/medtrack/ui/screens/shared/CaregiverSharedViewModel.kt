@@ -134,13 +134,4 @@ class CaregiverSharedViewModel @Inject constructor(
         connections.await() to patients.await()
     }
 
-    class Factory(
-        private val repository: SharingRepository
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            require(modelClass.isAssignableFrom(CaregiverSharedViewModel::class.java))
-            @Suppress("UNCHECKED_CAST")
-            return CaregiverSharedViewModel(repository) as T
-        }
-    }
 }
