@@ -1,5 +1,7 @@
 package com.example.medtrack.ui.screens.home
 
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -23,6 +26,7 @@ import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
 import com.example.medtrack.model.UserRole
 import com.example.medtrack.repository.LocalDataRepository
+import com.example.medtrack.repository.PatientRepository
 import kotlinx.coroutines.flow.Flow
 
 @Composable
@@ -30,16 +34,24 @@ fun DashboardRoute(
     user: AuthUser,
     repository: LocalDataRepository,
     onItemSelected: (Int) -> Unit,
-    remoteSchedules: Flow<List<MedicationSchedule>>? = null
+    remoteSchedules: Flow<List<MedicationSchedule>>? = null,
+    patientRepository: PatientRepository? = null
 ) {
-    val factory = remember(user.id, repository, remoteSchedules) {
+    val context = LocalContext.current
+    val statusPreferences = remember(context) {
+        context.getSharedPreferences("caregiver_dashboard_status", Context.MODE_PRIVATE)
+    }
+
+    val factory = remember(user.id, repository, remoteSchedules, patientRepository, statusPreferences) {
         viewModelFactory {
             initializer {
                 DashboardViewModel(
                     user = user,
                     repository = repository,
                     savedStateHandle = createSavedStateHandle(),
-                    remoteSchedules = remoteSchedules
+                    remoteSchedules = remoteSchedules,
+                    patientRepository = patientRepository,
+                    statusPreferences = statusPreferences
                 )
             }
         }
@@ -52,7 +64,15 @@ fun DashboardRoute(
         CaregiverHomeScreen(
             uiState = state,
             onDateSelected = model::selectDate,
-            onItemSelected = onItemSelected
+            onItemSelected = onItemSelected,
+            onChecklistClick = { item ->
+                val newStatus = model.markScheduleStatus(item, MedicationIntakeStatus.TAKEN)
+                showStatusToast(context, item, newStatus)
+            },
+            onNotClick = { item ->
+                val newStatus = model.markScheduleStatus(item, MedicationIntakeStatus.SKIPPED)
+                showStatusToast(context, item, newStatus)
+            }
         )
     } else {
         PatientHomeScreen(
@@ -61,6 +81,22 @@ fun DashboardRoute(
             onItemSelected = onItemSelected
         )
     }
+}
+
+private fun showStatusToast(
+    context: Context,
+    item: CaregiverScheduleItem,
+    status: MedicationIntakeStatus
+) {
+    val message = when (status) {
+        MedicationIntakeStatus.TAKEN ->
+            "${item.patientName} has taken ${item.medicineName}."
+        MedicationIntakeStatus.SKIPPED ->
+            "${item.patientName} skipped ${item.medicineName}."
+        MedicationIntakeStatus.PENDING ->
+            "${item.patientName}'s ${item.medicineName} marked as pending."
+    }
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }
 
 @Composable

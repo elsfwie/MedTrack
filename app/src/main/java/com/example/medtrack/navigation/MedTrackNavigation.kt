@@ -747,6 +747,7 @@ private fun MedTrackGraph(
                 DashboardRoute(
                     user = user,
                     repository = application.localDataRepository,
+                    patientRepository = application.patientRepository,
                     onItemSelected = onCaregiverTab
                 )
             }
