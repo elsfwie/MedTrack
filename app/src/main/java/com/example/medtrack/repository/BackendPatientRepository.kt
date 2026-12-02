@@ -38,7 +38,7 @@ class BackendPatientRepository(
             return@flow
         }
 
-        refresh()
+        silentRefresh()
 
         // refresh tiap ada perubahan lokal + polling 10 dtk (perubahan dari HP lain)
         coroutineScope {

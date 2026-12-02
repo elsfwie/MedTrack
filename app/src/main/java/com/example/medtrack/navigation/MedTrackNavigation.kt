@@ -94,7 +94,7 @@ import com.example.medtrack.ui.screens.splash.SplashScreen
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.medtrack.repository.ManagedMedicationRepository
-import com.example.medtrack.ui.screens.patients.AddDailyMedicationScreen
+import com.example.medtrack.ui.screens.patients.AddScheduleScreen
 import com.example.medtrack.ui.screens.patients.AddDailyMedicationViewModel
 
 @Composable
@@ -627,10 +627,23 @@ private fun MedTrackGraph(
                     }
                 }
 
-                AddDailyMedicationScreen(
-                    state = state,
-                    onSave = model::save,
-                    onBack = { navController.popBackStack() }
+                // tampilkan error simpan
+                LaunchedEffect(state.error) {
+                    state.error?.let { message ->
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                // form tambah jadwal
+                AddScheduleScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onSaveSchedule = { schedule ->
+                        model.save(
+                            schedule.medicineName,
+                            schedule.dosage,
+                            schedule.reminderTimes.firstOrNull { it != "Set time" }.orEmpty()
+                        )
+                    }
                 )
             }
 
@@ -814,7 +827,9 @@ private fun MedTrackGraph(
                 var sharedCaregivers by remember(patientSharedUser?.id) {
                     mutableStateOf<List<CaregiverSearchResult>>(emptyList())
                 }
-                LaunchedEffect(patientSharedUser?.id) {
+                // muat ulang saat data berubah
+                val sharedDataVersion by BackendApi.dataVersion.collectAsStateWithLifecycle()
+                LaunchedEffect(patientSharedUser?.id, sharedDataVersion) {
                     patientSharedUser?.let { patient ->
                         sharedCaregivers = PatientAuthApi.getMyCaregivers(
                             patientId = patient.id,
@@ -861,7 +876,9 @@ private fun MedTrackGraph(
                 var profileData by remember(patientUser?.id) {
                     mutableStateOf<PatientProfileData?>(null)
                 }
-                LaunchedEffect(patientUser?.id) {
+                // muat ulang saat data berubah
+                val profileDataVersion by BackendApi.dataVersion.collectAsStateWithLifecycle()
+                LaunchedEffect(patientUser?.id, profileDataVersion) {
                     patientUser?.let { patient ->
                         try {
                             profileData = PatientAuthApi.getMe(

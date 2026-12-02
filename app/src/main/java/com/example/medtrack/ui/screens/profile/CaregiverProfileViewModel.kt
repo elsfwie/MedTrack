@@ -83,17 +83,19 @@ class CaregiverProfileViewModel(
     }
 
     init {
-        // backend jadi sumber, salin /me ke Room
+        // sinkron profil dari backend
         if (backendActive()) {
             viewModelScope.launch {
-                try {
-                    repository.observeProfile(user).first() // pastikan baris Room ada
-                    val (name, email) = BackendApi.getMyProfile()
-                    repository.updateCaregiverProfile(user.id, name, email)
-                } catch (exception: CancellationException) {
-                    throw exception
-                } catch (exception: Exception) {
-                    // backend mati, pakai salinan lokal
+                BackendApi.dataVersion.collect {
+                    try {
+                        repository.observeProfile(user).first() // pastikan baris ada
+                        val (name, email) = BackendApi.getMyProfile()
+                        repository.updateCaregiverProfile(user.id, name, email)
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        // backend mati, pakai lokal
+                    }
                 }
             }
         }

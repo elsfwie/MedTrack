@@ -50,7 +50,10 @@ object BackendApi {
     fun startHeartbeat(scope: kotlinx.coroutines.CoroutineScope) {
         scope.launch {
             while (true) {
+                val wasOnline = online.value
                 online.value = ping()
+                // online lagi, muat ulang
+                if (!wasOnline && online.value) dataVersion.value += 1
                 delay(5_000)
             }
         }

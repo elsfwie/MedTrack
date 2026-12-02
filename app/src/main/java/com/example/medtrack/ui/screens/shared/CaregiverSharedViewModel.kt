@@ -3,6 +3,7 @@ package com.example.medtrack.ui.screens.shared
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.SharingRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -23,7 +24,10 @@ class CaregiverSharedViewModel(
     private var searchJob: Job? = null
 
     init {
-        refresh()
+        // muat ulang saat data berubah
+        viewModelScope.launch {
+            BackendApi.dataVersion.collect { refresh() }
+        }
     }
 
     fun onTabSelected(tab: SharingTab) {
