@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -48,6 +49,7 @@ import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.model.sharing.CaregiverSearchResult
 import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.PatientAuthApi
+import com.example.medtrack.repository.PatientMedicationAccessDenied
 import com.example.medtrack.repository.PatientProfileData
 import com.example.medtrack.ui.app.AppUiState
 import com.example.medtrack.ui.app.AppViewModel
@@ -527,6 +529,11 @@ private fun MedTrackGraph(
                 )
                 val detailState by detailModel.uiState.collectAsStateWithLifecycle()
 
+                // balik dari Edit Profile -> muat ulang data pasien
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                    detailModel.refresh()
+                }
+
                 // Jadwal obat pasien dari backend; muat ulang saat data berubah.
                 val dataVersion by BackendApi.dataVersion.collectAsStateWithLifecycle()
                 var patientMedications by remember(currentPatientId) {
@@ -856,10 +863,28 @@ private fun MedTrackGraph(
                 }
                 LaunchedEffect(patientUser?.id) {
                     patientUser?.let { patient ->
-                        profileData = PatientAuthApi.getMe(
-                            patientId = patient.id,
-                            deviceId = application.patientDeviceId
-                        )
+                        try {
+                            profileData = PatientAuthApi.getMe(
+                                patientId = patient.id,
+                                deviceId = application.patientDeviceId
+                            )
+                            if (profileData == null) {
+                                Toast.makeText(
+                                    context,
+                                    "Gagal memuat profil dari server.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } catch (exception: PatientMedicationAccessDenied) {
+                            // device tidak dikenal (reinstall/clear data), logout biar klaim kode baru
+                            Toast.makeText(
+                                context,
+                                "Perangkat tidak dikenali. Minta kode baru dari caregiver.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            model.requestLogout()
+                            model.logout()
+                        }
                     }
                 }
 

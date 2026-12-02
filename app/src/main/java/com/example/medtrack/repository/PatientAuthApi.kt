@@ -113,6 +113,9 @@ object PatientAuthApi {
             )
         } catch (exception: CancellationException) {
             throw exception
+        } catch (exception: PatientMedicationAccessDenied) {
+            // 401: device tidak terikat, biar pemanggil logout
+            throw exception
         } catch (_: Exception) {
             null
         }

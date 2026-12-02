@@ -7,6 +7,7 @@ import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.PatientRepository
 import com.example.medtrack.repository.SharingRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,12 +78,23 @@ class PatientListViewModel(
                 refreshSharedPatients()
             }
         }
+
+        // polling, supaya perubahan dari luar HP ini ikut muncul
+        viewModelScope.launch {
+            while (true) {
+                delay(10_000)
+                refreshSharedPatients(silent = true)
+            }
+        }
     }
 
-    fun refreshSharedPatients() {
+    fun refreshSharedPatients(silent: Boolean = false) {
         viewModelScope.launch {
-            isLoadingShared.value = true
-            errorMessage.value = null
+            // polling jangan munculkan spinner/error
+            if (!silent) {
+                isLoadingShared.value = true
+                errorMessage.value = null
+            }
 
             try {
                 // Hanya pasien milik caregiver lain; pasien sendiri lewat repository.
@@ -93,8 +105,10 @@ class PatientListViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                errorMessage.value =
-                    "Gagal memuat pasien yang dibagikan."
+                if (!silent) {
+                    errorMessage.value =
+                        "Gagal memuat pasien yang dibagikan."
+                }
             } finally {
                 isLoadingShared.value = false
             }

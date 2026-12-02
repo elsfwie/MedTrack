@@ -4,12 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.UserProfile
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.LocalDataRepository
 import com.example.medtrack.validation.AuthValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -45,7 +47,10 @@ class CaregiverProfileViewModel(
                                 error = "Profile was not found."
                             )
                         } else {
-                            val initializeDraft = current.profile == null
+                            // draft ikut data terbaru kalau user belum mengetik
+                            val initializeDraft = current.profile == null ||
+                                (current.name == current.profile.name &&
+                                    current.email == current.profile.email)
                             current.copy(
                                 profile = profile,
                                 isLoading = false,
@@ -76,6 +81,25 @@ class CaregiverProfileViewModel(
             }
         }
     }
+
+    init {
+        // backend jadi sumber, salin /me ke Room
+        if (backendActive()) {
+            viewModelScope.launch {
+                try {
+                    repository.observeProfile(user).first() // pastikan baris Room ada
+                    val (name, email) = BackendApi.getMyProfile()
+                    repository.updateCaregiverProfile(user.id, name, email)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    // backend mati, pakai salinan lokal
+                }
+            }
+        }
+    }
+
+    private fun backendActive() = !BackendApi.useDummy && BackendApi.token != null
 
     fun onNameChanged(name: String) {
         if (_uiState.value.isSaving || _uiState.value.isSaved) return
@@ -126,11 +150,21 @@ class CaregiverProfileViewModel(
 
         viewModelScope.launch {
             try {
-                repository.updateCaregiverProfile(
-                    userId = user.id,
-                    name = name,
-                    email = email
-                )
+                if (backendActive()) {
+                    // simpan ke backend dulu, Room cuma salin balasannya
+                    val (savedName, savedEmail) = BackendApi.updateMyName(name)
+                    repository.updateCaregiverProfile(
+                        userId = user.id,
+                        name = savedName,
+                        email = savedEmail
+                    )
+                } else {
+                    repository.updateCaregiverProfile(
+                        userId = user.id,
+                        name = name,
+                        email = email
+                    )
+                }
                 _uiState.update { it.copy(isSaved = true) }
             } catch (exception: CancellationException) {
                 throw exception

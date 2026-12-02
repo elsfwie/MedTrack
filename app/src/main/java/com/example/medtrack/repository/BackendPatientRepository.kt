@@ -3,11 +3,15 @@ package com.example.medtrack.repository
 import com.example.medtrack.model.Patient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -24,6 +28,10 @@ class BackendPatientRepository(
 
     private val cache = MutableStateFlow<List<Patient>>(emptyList())
 
+    private companion object {
+        const val POLL_INTERVAL_MS = 10_000L
+    }
+
     override fun observePatients(): Flow<List<Patient>> = flow {
         if (BackendApi.useDummy || BackendApi.token == null) {
             emitAll(fallback.observePatients())
@@ -31,12 +39,29 @@ class BackendPatientRepository(
         }
 
         refresh()
-        emitAll(cache)
 
-        // Auto-refresh setiap kali pasien dibuat/dihapus di backend.
-        BackendApi.dataVersion.collect {
-            refresh()
+        // refresh tiap ada perubahan lokal + polling 10 dtk (perubahan dari HP lain)
+        coroutineScope {
+            launch {
+                BackendApi.dataVersion.drop(1).collect { silentRefresh() }
+            }
+            launch {
+                while (true) {
+                    delay(POLL_INTERVAL_MS)
+                    silentRefresh()
+                }
+            }
             emitAll(cache)
+        }
+    }
+
+    private suspend fun silentRefresh() {
+        try {
+            refresh()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            // gagal sementara, pakai data terakhir
         }
     }
 

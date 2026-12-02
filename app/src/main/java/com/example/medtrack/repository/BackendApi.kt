@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -111,6 +112,37 @@ object BackendApi {
             name = me["name"]?.jsonPrimitive?.content ?: ""
         )
     }
+
+    // Profil caregiver dari backend: Pair(name, email).
+    suspend fun getMyProfile(): Pair<String, String> = withContext(Dispatchers.IO) {
+        val me = get(path = "/me").jsonObject
+        Pair(
+            me["name"]?.jsonPrimitive?.content.orEmpty(),
+            me["email"]?.jsonPrimitive?.content.orEmpty()
+        )
+    }
+
+    // Simpan nama ke backend. Email tidak bisa diubah, phone dikirim ulang biar tidak hilang.
+    suspend fun updateMyName(name: String): Pair<String, String> =
+        withContext(Dispatchers.IO) {
+            val current = get(path = "/me").jsonObject
+            val phone = current["phone"]?.jsonPrimitive?.contentOrNull
+            val updated = json.parseToJsonElement(
+                request(
+                    method = "PUT",
+                    path = "/me",
+                    body = buildJsonObject {
+                        put("name", name)
+                        put("phone", phone)
+                    }.toString(),
+                    authorized = true
+                )
+            ).jsonObject
+            Pair(
+                updated["name"]?.jsonPrimitive?.content.orEmpty(),
+                updated["email"]?.jsonPrimitive?.content.orEmpty()
+            )
+        }
 
     // Buat pasien di backend, balikan id pasien versi backend.
     suspend fun createPatient(

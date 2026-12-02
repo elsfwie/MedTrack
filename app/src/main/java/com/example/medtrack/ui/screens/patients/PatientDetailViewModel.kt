@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.PatientRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -47,6 +48,29 @@ class PatientDetailViewModel(
                         errorMessage = "Gagal memuat data pasien."
                     )
                 }
+            }
+        }
+
+        // polling, supaya perubahan dari luar HP ini ikut muncul
+        viewModelScope.launch {
+            while (true) {
+                delay(10_000)
+                refresh()
+            }
+        }
+    }
+
+    // Muat ulang pasien tanpa spinner/error. Dipanggil saat layar kembali tampil
+    // (mis. habis Edit Profile) dan oleh polling.
+    fun refresh() {
+        viewModelScope.launch {
+            try {
+                val patient = repository.getPatient(patientId) ?: return@launch
+                _uiState.update { it.copy(patient = patient, errorMessage = null) }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                // gagal sementara, pakai data terakhir
             }
         }
     }
