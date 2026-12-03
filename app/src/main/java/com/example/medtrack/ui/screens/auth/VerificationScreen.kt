@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -47,7 +48,9 @@ private val fieldColor = Color(0xFFEEF9F9)
 @Composable
 fun PatientVerifyAgeScreen(
     onVerifySuccess: (String) -> Unit, // Mengirim umur yang diinput ke navigasi berikutnya
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    isLoading: Boolean = false,
+    errorMessage: String? = null
 ) {
     var ageInput by rememberSaveable { mutableStateOf("") }
 
@@ -61,7 +64,7 @@ fun PatientVerifyAgeScreen(
         containerColor = Color.White,
         topBar = {
             BackButton(
-                onBackClick = onBackClick,
+                onBackClick = { if (!isLoading) onBackClick() },
                 modifier = Modifier
                     .padding(top = 20.dp)
                     .systemBarsPadding()
@@ -108,6 +111,8 @@ fun PatientVerifyAgeScreen(
                         ageInput = newValue
                     }
                 },
+                enabled = !isLoading,
+                isError = errorMessage != null,
                 modifier = Modifier
                     .fillMaxWidth(0.7f)
                     .height(64.dp),
@@ -129,16 +134,26 @@ fun PatientVerifyAgeScreen(
                 )
             )
 
+            if (errorMessage != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = errorMessage,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+
             Spacer(modifier = Modifier.height(32.dp))
 
             // tombol verify
             Button(
                 onClick = {
-                    if (isValid) {
+                    if (isValid && !isLoading) {
                         onVerifySuccess(ageInput)
                     }
                 },
-                enabled = isValid, // Tombol disabled jika input kosong
+                enabled = isValid && !isLoading, // Tombol disabled jika input kosong atau sedang memverifikasi
                 modifier = Modifier
                     .fillMaxWidth(0.8f)
                     .height(48.dp),
@@ -151,7 +166,7 @@ fun PatientVerifyAgeScreen(
                 )
             ) {
                 Text(
-                    text = "Verify",
+                    text = if (isLoading) "Verifying..." else "Verify",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold
                 )

@@ -46,12 +46,12 @@ class PatientLoginViewModel @Inject constructor(
         }
     }
 
-    // Enter only checks the code. The age check happens in the popup, then login() runs.
-    fun onEnterClick() {
+    // Enter checks the code and returns true when valid so navigation can open PatientVerifyAgeScreen.
+    fun onEnterClick(): Boolean {
         val currentState = _uiState.value
 
         if (currentState.isLoading || currentState.isLoggedIn) {
-            return
+            return false
         }
 
         val codeError = AuthValidator.validatePatientCode(currentState.code)
@@ -60,9 +60,11 @@ class PatientLoginViewModel @Inject constructor(
             it.copy(
                 codeError = codeError,
                 loginError = null,
-                showAgeDialog = codeError == null
+                showAgeDialog = false
             )
         }
+
+        return codeError == null
     }
 
     fun onDialogDismissed() {
@@ -127,7 +129,8 @@ class PatientLoginViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             loginError =
-                                "Unable to log in. Please check your code."
+                                (failure as? IllegalArgumentException)?.message
+                                    ?: "Unable to log in. Please check your code and age."
                         )
                     }
                 }

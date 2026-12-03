@@ -351,7 +351,13 @@ private fun MedTrackGraph(
                     uiState = state,
                     onCodeChanged = model::onCodeChanged,
                     onAgeChanged = model::onAgeChanged,
-                    onEnterClick = model::onEnterClick,
+                    onEnterClick = {
+                        if (model.onEnterClick()) {
+                            navController.navigate(NavRoute.PatientVerifyAge.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    },
                     onDialogDismissed = model::onDialogDismissed,
                     onLoginClick = model::login,
                     onBackClick = {
@@ -376,6 +382,8 @@ private fun MedTrackGraph(
                 val state by model.uiState.collectAsStateWithLifecycle()
 
                 PatientVerifyAgeScreen(
+                    isLoading = state.isLoading,
+                    errorMessage = state.ageError ?: state.loginError,
                     onBackClick = {
                         navController.popBackStack()
                     },
