@@ -18,6 +18,9 @@ import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 // Panggilan caregiver ke backend asli (login, register, pasien, kode klaim).
 // Pola sama dengan PatientAuthApi: HttpURLConnection mentah, tanpa dependensi baru.
@@ -32,6 +35,7 @@ object BackendApi {
     private val BASE_URL = com.example.medtrack.BuildConfig.BACKEND_BASE_URL
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val medicationLogTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
 
     val offline = MutableStateFlow(false)
 
@@ -220,10 +224,36 @@ object BackendApi {
     }
 
     // Jadwal obat pasien (caregiver): daftar.
-    suspend fun getMedications(patientId: String): kotlinx.serialization.json.JsonArray =
+    suspend fun getMedications(
+        patientId: String,
+        logDate: LocalDate = LocalDate.now()
+    ): kotlinx.serialization.json.JsonArray =
         withContext(Dispatchers.IO) {
-            get(path = "/patients/$patientId/medications").jsonArray
+            get(path = "/patients/$patientId/medications?log_date=$logDate").jsonArray
         }
+
+    suspend fun logMedicationStatus(
+        patientId: String,
+        medicationId: String,
+        status: String,
+        logDate: LocalDate = LocalDate.now()
+    ) = withContext(Dispatchers.IO) {
+        require(status == "taken" || status == "skipped") {
+            "Medication status must be taken or skipped."
+        }
+        request(
+            method = "POST",
+            path = "/patients/$patientId/medications/$medicationId/log",
+            body = buildJsonObject {
+                put("status", status)
+                put("date", logDate.toString())
+                put("current_time", LocalTime.now().format(medicationLogTimeFormat))
+            }.toString(),
+            authorized = true
+        )
+        offline.value = false
+        dataVersion.value += 1
+    }
 
     // Ubah pasien di backend (hanya pembuatnya yang boleh).
     suspend fun updatePatient(
@@ -295,9 +325,9 @@ object BackendApi {
 
         val status = connection.responseCode
         val text = (
-            if (status in 200..299) connection.inputStream
-            else connection.errorStream
-            )?.bufferedReader()?.use { it.readText() } ?: ""
+                if (status in 200..299) connection.inputStream
+                else connection.errorStream
+                )?.bufferedReader()?.use { it.readText() } ?: ""
         connection.disconnect()
 
         if (status !in 200..299) {

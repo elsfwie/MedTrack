@@ -11,24 +11,26 @@ import com.example.medtrack.model.UserRole
 import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.LocalDataRepository
+import com.example.medtrack.repository.PatientAuthApi
 import com.example.medtrack.repository.PatientRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -67,7 +69,7 @@ class DashboardViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val repository: LocalDataRepository,
     private val patientRepository: PatientRepository,
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -86,19 +88,47 @@ class DashboardViewModel @Inject constructor(
     private val statusOverrides =
         MutableStateFlow<Map<String, MedicationIntakeStatus>>(emptyMap())
 
+    private val optimisticStatuses =
+        MutableStateFlow<Map<String, MedicationIntakeStatus>>(emptyMap())
+
+    private val pendingWriteTokens = mutableMapOf<String, Long>()
+    private var nextWriteToken = 0L
+
+    private val statusWriteMutex = Mutex()
+
     val uiState: StateFlow<DashboardUiState> =
-        combine(authRepository.currentUser, selectedEpochDay) { user, epochDay ->
-            user to LocalDate.ofEpochDay(epochDay)
-        }.flatMapLatest { (user, date) ->
-            when {
-                user == null -> flowOf(
-                    DashboardUiState(date = date, isLoading = false)
+        combine(
+            combine(authRepository.currentUser, selectedEpochDay) { user, epochDay ->
+                user to LocalDate.ofEpochDay(epochDay)
+            }.flatMapLatest { (user, date) ->
+                when {
+                    user == null -> flowOf(
+                        DashboardUiState(date = date, isLoading = false)
+                    )
+
+                    user.role == UserRole.CAREGIVER ->
+                        observeCaregiverDashboard(user, date)
+
+                    else -> observePatientDashboard(user, date)
+                }
+            },
+            optimisticStatuses
+        ) { state, optimistic ->
+            if (optimistic.isEmpty()) {
+                state
+            } else {
+                state.copy(
+                    medications = state.medications.map { med ->
+                        optimistic[optimisticKey(state.date, med.id)]
+                            ?.let { med.copy(status = it.apiValue()) }
+                            ?: med
+                    },
+                    caregiverSchedules = state.caregiverSchedules.map { item ->
+                        optimistic[optimisticKey(state.date, item.id)]
+                            ?.let { item.copy(status = it) }
+                            ?: item
+                    }
                 )
-
-                user.role == UserRole.CAREGIVER ->
-                    observeCaregiverDashboard(user, date)
-
-                else -> observePatientDashboard(user, date)
             }
         }.stateIn(
             scope = viewModelScope,
@@ -113,32 +143,44 @@ class DashboardViewModel @Inject constructor(
         date: LocalDate
     ): Flow<DashboardUiState> =
         // pasien: jadwal dari backend
-        BackendApi.dataVersion
-            .flatMapLatest {
-                flow { emit(alarmSchedules.refresh(user)) }
-            }
-            .map { medications ->
-                DashboardUiState(
-                    date = date,
-                    isLoading = false,
-                    medications = medications
-                )
-            }
-            .onStart {
-                emit(DashboardUiState(date = date))
-            }
-            .catch { exception ->
-                if (exception is CancellationException) {
-                    throw exception
+        BackendApi.dataVersion.flatMapLatest {
+            flow {
+                if (uiState.value.date != date || uiState.value.medications.isEmpty()) {
+                    emit(DashboardUiState(date = date))
                 }
-                emit(
-                    DashboardUiState(
-                        date = date,
-                        isLoading = false,
-                        error = "Unable to load data"
-                    )
-                )
+                while (true) {
+                    try {
+                        val medications = alarmSchedules.refresh(user)
+                            .map { medication ->
+                                if (date == LocalDate.now()) {
+                                    medication
+                                } else {
+                                    medication.copy(status = "Pending")
+                                }
+                            }
+                        clearSettledOptimistic(date)
+                        emit(
+                            DashboardUiState(
+                                date = date,
+                                isLoading = false,
+                                medications = medications
+                            )
+                        )
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (_: Exception) {
+                        emit(
+                            DashboardUiState(
+                                date = date,
+                                isLoading = false,
+                                error = "Unable to load data"
+                            )
+                        )
+                    }
+                    delay(DASHBOARD_REFRESH_INTERVAL_MILLIS)
+                }
             }
+        }
 
     private fun observeCaregiverDashboard(
         user: AuthUser,
@@ -150,65 +192,87 @@ class DashboardViewModel @Inject constructor(
         return combine(
             localSchedulesFlow,
             statusOverrides,
-            patientsFlow
-        ) { localSchedules, overrides, patients ->
+            patientsFlow,
+            BackendApi.dataVersion
+        ) { localSchedules, overrides, patients, _ ->
             Triple(localSchedules, overrides, patients)
         }.flatMapLatest { (localSchedules, overrides, patients) ->
             flow {
-                val rawItems = if (!BackendApi.useDummy && !BackendApi.token.isNullOrBlank()) {
-                    fetchBackendSchedules(patients)
-                } else {
-                    mapLocalSchedules(user, localSchedules, patients)
+                if (uiState.value.date != date || uiState.value.caregiverSchedules.isEmpty()) {
+                    emit(DashboardUiState(date = date, isLoading = true))
                 }
+                while (true) {
+                    try {
+                        val useBackendSchedules =
+                            !BackendApi.useDummy && !BackendApi.token.isNullOrBlank()
+                        val rawItems = if (useBackendSchedules) {
+                            fetchBackendSchedules(patients, date)
+                        } else {
+                            mapLocalSchedules(user, localSchedules, patients)
+                        }
 
-                val resolvedItems = rawItems
-                    .map { item ->
-                        val key = statusKey(user.id, date, item.id)
-                        val persisted = overrides[key] ?: readPersistedStatus(key)
-                        if (persisted != null) item.copy(status = persisted) else item
+                        val resolvedItems = rawItems
+                            .map { item ->
+                                if (useBackendSchedules) {
+                                    if (date == LocalDate.now()) {
+                                        item
+                                    } else {
+                                        item.copy(status = MedicationIntakeStatus.PENDING)
+                                    }
+                                } else {
+                                    val key = statusKey(user.id, date, item.id)
+                                    val persisted = overrides[key] ?: readPersistedStatus(key)
+                                    if (persisted != null) item.copy(status = persisted) else item
+                                }
+                            }
+                            .sortedWith(
+                                compareBy<CaregiverScheduleItem> { parseTimeOrMax(it.time) }
+                                    .thenBy { it.patientName }
+                            )
+
+                        clearSettledOptimistic(date)
+                        emit(
+                            DashboardUiState(
+                                date = date,
+                                isLoading = false,
+                                caregiverSchedules = resolvedItems
+                            )
+                        )
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (_: Exception) {
+                        emit(
+                            DashboardUiState(
+                                date = date,
+                                isLoading = false,
+                                error = "Unable to load schedules"
+                            )
+                        )
                     }
-                    .sortedWith(
-                        compareBy<CaregiverScheduleItem> { parseTimeOrMax(it.time) }
-                            .thenBy { it.patientName }
-                    )
 
-                emit(
-                    DashboardUiState(
-                        date = date,
-                        isLoading = false,
-                        caregiverSchedules = resolvedItems
-                    )
-                )
-            }.onStart {
-                emit(DashboardUiState(date = date, isLoading = true))
-            }.catch { exception ->
-                if (exception is CancellationException) {
-                    throw exception
+                    delay(DASHBOARD_REFRESH_INTERVAL_MILLIS)
                 }
-                emit(
-                    DashboardUiState(
-                        date = date,
-                        isLoading = false,
-                        error = "Unable to load schedules"
-                    )
-                )
             }
         }
     }
 
     private suspend fun fetchBackendSchedules(
-        patients: List<com.example.medtrack.model.Patient>
+        patients: List<com.example.medtrack.model.Patient>,
+        date: LocalDate
     ): List<CaregiverScheduleItem> {
         val backendItems = mutableListOf<CaregiverScheduleItem>()
         for (patient in patients) {
             try {
-                val meds = BackendApi.getMedications(patient.id)
+                val meds = BackendApi.getMedications(patient.id, date)
                 for (element in meds) {
                     val obj = element.jsonObject
                     val medId = obj["id"]?.jsonPrimitive?.contentOrNull ?: continue
                     val medName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val dosage = obj["dosage"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val time = obj["time"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val status = statusFromString(
+                        obj["status_today"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    )
                     backendItems.add(
                         CaregiverScheduleItem(
                             id = medId,
@@ -216,7 +280,8 @@ class DashboardViewModel @Inject constructor(
                             patientName = patient.name,
                             medicineName = medName,
                             dose = dosage,
-                            time = normalizeTime(time)
+                            time = normalizeTime(time),
+                            status = status
                         )
                     )
                 }
@@ -254,22 +319,121 @@ class DashboardViewModel @Inject constructor(
 
     fun markScheduleStatus(
         item: CaregiverScheduleItem,
-        targetStatus: MedicationIntakeStatus
+        targetStatus: MedicationIntakeStatus,
+        onError: (String) -> Unit = {}
     ): MedicationIntakeStatus {
         val date = uiState.value.date
-        val newStatus = if (item.status == targetStatus) {
-            MedicationIntakeStatus.PENDING
-        } else {
-            targetStatus
+        val user = authRepository.currentUser.value ?: return item.status
+        if (user.role != UserRole.CAREGIVER) return item.status
+        if (date != LocalDate.now()) return item.status
+
+        val optKey = optimisticKey(date, item.id)
+        val effectiveStatus = optimisticStatuses.value[optKey] ?: item.status
+        if (targetStatus == MedicationIntakeStatus.PENDING || effectiveStatus == targetStatus) {
+            return effectiveStatus
         }
 
-        val userId = authRepository.currentUser.value?.id ?: return newStatus
+        val userId = user.id
         val key = statusKey(userId, date, item.id)
-        statusPreferences.edit().putString(key, newStatus.name).apply()
-        statusOverrides.update { current ->
-            current + (key to newStatus)
+        val useBackendSchedules = !BackendApi.useDummy && !BackendApi.token.isNullOrBlank()
+        if (useBackendSchedules) {
+            val token = ++nextWriteToken
+            pendingWriteTokens[optKey] = token
+            optimisticStatuses.update { it + (optKey to targetStatus) }
+
+            viewModelScope.launch {
+                try {
+                    statusWriteMutex.withLock {
+                        BackendApi.logMedicationStatus(
+                            patientId = item.patientId,
+                            medicationId = item.id,
+                            status = targetStatus.apiValue(),
+                            logDate = date
+                        )
+                    }
+                    if (pendingWriteTokens[optKey] == token) {
+                        pendingWriteTokens.remove(optKey)
+                    }
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    if (pendingWriteTokens[optKey] == token) {
+                        pendingWriteTokens.remove(optKey)
+                        optimisticStatuses.update { it - optKey }
+                    }
+                    onError(exception.message ?: "Unable to update medication status.")
+                }
+            }
+        } else {
+            statusPreferences.edit().putString(key, targetStatus.name).apply()
+            statusOverrides.update { current -> current + (key to targetStatus) }
         }
-        return newStatus
+        return targetStatus
+    }
+
+    fun markPatientScheduleStatus(
+        medication: MedicationSchedule,
+        targetStatus: MedicationIntakeStatus,
+        onError: (String) -> Unit = {}
+    ) {
+        val user = authRepository.currentUser.value ?: return
+        val date = uiState.value.date
+        if (user.role != UserRole.PATIENT || date != LocalDate.now()) return
+        if (targetStatus == MedicationIntakeStatus.PENDING) return
+
+        val optKey = optimisticKey(date, medication.id)
+        val effectiveStatus =
+            optimisticStatuses.value[optKey] ?: statusFromString(medication.status)
+        if (effectiveStatus == targetStatus) return
+
+        val token = ++nextWriteToken
+        pendingWriteTokens[optKey] = token
+        optimisticStatuses.update { it + (optKey to targetStatus) }
+
+        viewModelScope.launch {
+            try {
+                val patientDeviceId =
+                    (context.applicationContext as MedTrackApplication).patientDeviceId
+                statusWriteMutex.withLock {
+                    PatientAuthApi.logMedicationStatus(
+                        patientId = user.id,
+                        deviceId = patientDeviceId,
+                        medicationId = medication.id,
+                        status = targetStatus.apiValue()
+                    )
+                }
+                if (pendingWriteTokens[optKey] == token) {
+                    pendingWriteTokens.remove(optKey)
+                }
+                BackendApi.dataVersion.value += 1
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                if (pendingWriteTokens[optKey] == token) {
+                    pendingWriteTokens.remove(optKey)
+                    optimisticStatuses.update { it - optKey }
+                }
+                onError(exception.message ?: "Gagal memperbarui status obat.")
+            }
+        }
+    }
+
+    private fun optimisticKey(date: LocalDate, medicationId: String): String =
+        "${date}_$medicationId"
+
+    private fun clearSettledOptimistic(date: LocalDate) {
+        val prefix = "${date}_"
+        optimisticStatuses.update { current ->
+            current.filterKeys { key ->
+                !key.startsWith(prefix) || key in pendingWriteTokens
+            }
+        }
+    }
+
+    private fun MedicationIntakeStatus.apiValue(): String = when (this) {
+        MedicationIntakeStatus.TAKEN -> "taken"
+        MedicationIntakeStatus.SKIPPED -> "skipped"
+        MedicationIntakeStatus.PENDING -> error("Pending is not a medication log status.")
     }
 
     private fun statusKey(
@@ -306,4 +470,8 @@ class DashboardViewModel @Inject constructor(
 
     private fun parseTimeOrMax(time: String): LocalTime =
         runCatching { LocalTime.parse(time) }.getOrDefault(LocalTime.MAX)
+
+    private companion object {
+        const val DASHBOARD_REFRESH_INTERVAL_MILLIS = 5_000L
+    }
 }

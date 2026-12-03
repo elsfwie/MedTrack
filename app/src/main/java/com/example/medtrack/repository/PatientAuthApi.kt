@@ -125,8 +125,12 @@ object PatientAuthApi {
         patientId: String,
         deviceId: String
     ): List<MedicationSchedule> = withContext(Dispatchers.IO) {
-        val body = readPatientResource("/patient/medications", patientId, deviceId)
         val today = LocalDate.now().toString()
+        val body = readPatientResource(
+            "/patient/medications?log_date=$today",
+            patientId,
+            deviceId
+        )
 
         json.parseToJsonElement(body).jsonArray.map { item ->
             val medication = item.jsonObject
@@ -147,6 +151,54 @@ object PatientAuthApi {
                 status = medication["status_today"]
                     ?.jsonPrimitive?.contentOrNull ?: "Pending"
             )
+        }
+    }
+
+    suspend fun logMedicationStatus(
+        patientId: String,
+        deviceId: String,
+        medicationId: String,
+        status: String
+    ): Unit = withContext(Dispatchers.IO) {
+        require(status == "taken" || status == "skipped") {
+            "Status obat tidak valid."
+        }
+
+        val connection = openConnection("/medications/$medicationId/log", "POST")
+        try {
+            connection.setRequestProperty("X-Patient-Id", patientId)
+            connection.setRequestProperty("X-Device-Id", deviceId)
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.doOutput = true
+
+            val body = buildJsonObject {
+                put("status", status)
+                put("date", LocalDate.now().toString())
+            }.toString()
+            connection.outputStream.use { stream ->
+                stream.write(body.toByteArray(Charsets.UTF_8))
+            }
+
+            val responseStatus = connection.responseCode
+            if (responseStatus == 401 || responseStatus == 403) {
+                throw PatientMedicationAccessDenied()
+            }
+            if (responseStatus !in 200..299) {
+                val errorBody = connection.errorStream
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    .orEmpty()
+                val message = runCatching {
+                    json.parseToJsonElement(errorBody)
+                        .jsonObject["detail"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull() ?: "Gagal memperbarui status obat."
+                throw IOException(message)
+            }
+
+            readResponse(connection)
+            Unit
+        } finally {
+            connection.disconnect()
         }
     }
 

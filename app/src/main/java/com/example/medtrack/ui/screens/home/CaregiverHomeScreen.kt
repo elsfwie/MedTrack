@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -146,7 +147,8 @@ private fun CaregiverScheduleTimeline(
         }
 
         else -> {
-            val groupedSchedules = uiState.caregiverSchedules.groupBy { it.time }.entries.toList()
+            val groupedSchedules =
+                uiState.caregiverSchedules.groupBy { it.time }.entries.toList()
 
             LazyColumn(
                 modifier = modifier,
@@ -160,6 +162,7 @@ private fun CaregiverScheduleTimeline(
                     TimeGroupSection(
                         displayTime = formatScheduleTime(time),
                         schedules = itemsAtTime,
+                        canMarkStatus = uiState.date == LocalDate.now(),
                         onChecklistClick = onChecklistClick,
                         onNotClick = onNotClick
                     )
@@ -173,6 +176,7 @@ private fun CaregiverScheduleTimeline(
 private fun TimeGroupSection(
     displayTime: String,
     schedules: List<CaregiverScheduleItem>,
+    canMarkStatus: Boolean,
     onChecklistClick: (CaregiverScheduleItem) -> Unit,
     onNotClick: (CaregiverScheduleItem) -> Unit
 ) {
@@ -209,6 +213,7 @@ private fun TimeGroupSection(
                 schedules.forEach { item ->
                     CaregiverScheduleCard(
                         item = item,
+                        canMarkStatus = canMarkStatus,
                         onChecklistClick = { onChecklistClick(item) },
                         onNotClick = { onNotClick(item) }
                     )
@@ -221,6 +226,7 @@ private fun TimeGroupSection(
 @Composable
 private fun CaregiverScheduleCard(
     item: CaregiverScheduleItem,
+    canMarkStatus: Boolean,
     onChecklistClick: () -> Unit,
     onNotClick: () -> Unit
 ) {
@@ -293,7 +299,12 @@ private fun CaregiverScheduleCard(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onChecklistClick)
+                        .alpha(if (canMarkStatus) 1f else 0.45f)
+                        .clickable(
+                            enabled = canMarkStatus &&
+                                    item.status != MedicationIntakeStatus.TAKEN,
+                            onClick = onChecklistClick
+                        )
                 )
 
                 Image(
@@ -308,7 +319,12 @@ private fun CaregiverScheduleCard(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onNotClick)
+                        .alpha(if (canMarkStatus) 1f else 0.45f)
+                        .clickable(
+                            enabled = canMarkStatus &&
+                                    item.status != MedicationIntakeStatus.SKIPPED,
+                            onClick = onNotClick
+                        )
                 )
             }
         }
@@ -319,7 +335,9 @@ private fun formatScheduleTime(rawTime: String): String {
     val clean = rawTime.trim()
     return runCatching {
         val parsed = LocalTime.parse(clean)
-        parsed.format(DateTimeFormatter.ofPattern("hh.mm a", Locale.ENGLISH)).lowercase(Locale.ENGLISH)
+        parsed.format(
+            DateTimeFormatter.ofPattern("hh.mm a", Locale.ENGLISH)
+        ).lowercase(Locale.ENGLISH)
     }.getOrDefault(clean)
 }
 
