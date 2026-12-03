@@ -24,13 +24,13 @@ val backendBaseUrl: String = run {
     props.getProperty("backendBaseUrl") ?: "http://localhost:8000"
 }
 
-// Google sign in: Web client ID from Google Cloud, set in local.properties:
-//   googleWebClientId=1234-abc.apps.googleusercontent.com
+// Google sign in: Web client ID (public, not a secret). Override in local.properties if needed.
 val googleWebClientId: String = run {
     val props = Properties()
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { props.load(it) }
-    props.getProperty("googleWebClientId") ?: ""
+    props.getProperty("googleWebClientId")
+        ?: "288616084064-8r47digl5m3lhbivvsetr85ba4g18qm7.apps.googleusercontent.com"
 }
 
 android {
@@ -50,6 +50,16 @@ android {
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // shared debug key: same SHA-1 on every PC, so Google sign in works for the whole team
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
