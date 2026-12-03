@@ -1,6 +1,7 @@
 package com.example.medtrack.reminder.platform
 
 import com.example.medtrack.model.AuthSession
+import com.example.medtrack.model.UserRole
 import com.example.medtrack.reminder.ReminderKey
 import com.example.medtrack.repository.ReminderRepository
 import kotlinx.coroutines.Dispatchers
@@ -27,17 +28,18 @@ class ReminderEngine(
             mutex.withLock {
                 val session = awaitReadySession()
 
-                val candidates = when (session) {
-                    is AuthSession.SignedIn -> {
-                        repository.observeReminders()
-                            .first()
-                            .candidates
-                            .filter {
-                                it.key.ownerId == session.user.id
-                            }
-                    }
-
-                    else -> emptyList()
+                val candidates = if (
+                    session is AuthSession.SignedIn &&
+                    session.user.role == UserRole.CAREGIVER
+                ) {
+                    repository.observeReminders()
+                        .first()
+                        .candidates
+                        .filter {
+                            it.key.ownerId == session.user.id
+                        }
+                } else {
+                    emptyList()
                 }
 
                 ensureSameSession(session)
@@ -113,6 +115,7 @@ class ReminderEngine(
 
                 if (
                     session !is AuthSession.SignedIn ||
+                    session.user.role != UserRole.CAREGIVER ||
                     session.user.id != key.ownerId
                 ) {
                     alarms.cancel(key)

@@ -232,6 +232,10 @@ class DashboardViewModel @Inject constructor(
                                     .thenBy { it.patientName }
                             )
 
+                        if (date == LocalDate.now()) {
+                            syncCaregiverOfflineReminders(user, resolvedItems)
+                        }
+
                         clearSettledOptimistic(date)
                         emit(
                             DashboardUiState(
@@ -429,6 +433,53 @@ class DashboardViewModel @Inject constructor(
                 }
                 onError(exception.message ?: "Gagal memperbarui status obat.")
             }
+        }
+    }
+
+    private suspend fun syncCaregiverOfflineReminders(
+        user: AuthUser,
+        items: List<CaregiverScheduleItem>
+    ) {
+        val today = LocalDate.now()
+        val tomorrow = today.plusDays(1)
+        val desired = buildList {
+            for (item in items) {
+                val time = item.time.trim()
+                if (!time.matches(Regex("\\d{2}:\\d{2}"))) continue
+                val label = "${item.patientName} - ${item.medicineName}"
+                val todayStatus = when (item.status) {
+                    MedicationIntakeStatus.PENDING -> "Pending"
+                    MedicationIntakeStatus.TAKEN -> "Taken"
+                    MedicationIntakeStatus.SKIPPED -> "Skipped"
+                }
+                add(
+                    MedicationSchedule(
+                        ownerId = user.id,
+                        id = "cg_${today}_${item.id}",
+                        date = today.toString(),
+                        medicineName = label,
+                        dose = item.dose,
+                        time = time,
+                        status = todayStatus
+                    )
+                )
+                add(
+                    MedicationSchedule(
+                        ownerId = user.id,
+                        id = "cg_${tomorrow}_${item.id}",
+                        date = tomorrow.toString(),
+                        medicineName = label,
+                        dose = item.dose,
+                        time = time,
+                        status = "Pending"
+                    )
+                )
+            }
+        }
+        runCatching {
+            repository.syncCaregiverReminders(user, desired)
+        }.onFailure { exception ->
+            if (exception is CancellationException) throw exception
         }
     }
 

@@ -87,4 +87,38 @@ class LocalDataRepository(
             "Schedule was not found."
         }
     }
+
+    suspend fun syncCaregiverReminders(
+        user: AuthUser,
+        desiredSchedules: List<MedicationSchedule>
+    ) {
+        if (user.role != UserRole.CAREGIVER) return
+        database.withTransaction {
+            ensureInitialData(user)
+            val existing = dao.getCaregiverReminderSchedules(user.id)
+            val existingById = existing.associateBy { it.id }
+            val desiredById = desiredSchedules.associateBy { it.id }
+
+            val toDelete = (existingById.keys - desiredById.keys).toList()
+            if (toDelete.isNotEmpty()) {
+                dao.deleteSchedulesByIds(user.id, toDelete)
+            }
+
+            val toUpsert = desiredSchedules.filter { existingById[it.id] != it }
+            if (toUpsert.isNotEmpty()) {
+                dao.upsertSchedules(toUpsert)
+            }
+        }
+    }
+
+    suspend fun upsertCaregiverReminders(
+        user: AuthUser,
+        schedules: List<MedicationSchedule>
+    ) {
+        if (user.role != UserRole.CAREGIVER || schedules.isEmpty()) return
+        database.withTransaction {
+            ensureInitialData(user)
+            dao.upsertSchedules(schedules)
+        }
+    }
 }

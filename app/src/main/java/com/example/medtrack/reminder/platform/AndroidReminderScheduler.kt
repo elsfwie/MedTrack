@@ -23,11 +23,6 @@ class AndroidReminderScheduler(
 
     @SuppressLint("ScheduleExactAlarm")
     override fun schedule(candidate: ReminderCandidate): Boolean {
-        if (!canScheduleExactAlarms()) {
-            cancel(candidate.key)
-            return false
-        }
-
         val intent = ReminderIntents.fillCandidate(
             ReminderIntents.alarmIntent(
                 appContext,
@@ -50,16 +45,32 @@ class AndroidReminderScheduler(
         )
 
         return try {
-            alarmManager.setExactAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAt,
-                pendingIntent
-            )
+            if (canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    pendingIntent
+                )
+            }
             true
         } catch (_: SecurityException) {
-            // Izin bisa berubah di antara pemeriksaan dan pemanggilan API.
-            cancel(candidate.key)
-            false
+            try {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    pendingIntent
+                )
+                true
+            } catch (_: Exception) {
+                cancel(candidate.key)
+                false
+            }
         }
     }
 

@@ -17,6 +17,9 @@ interface MedTrackDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSchedules(schedules: List<MedicationSchedule>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSchedules(schedules: List<MedicationSchedule>)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSchedule(schedule: MedicationSchedule)
 
@@ -58,7 +61,7 @@ interface MedTrackDao {
     @Query(
         """
         SELECT * FROM medication_schedules
-        WHERE ownerId = :userId AND date = :date
+        WHERE ownerId = :userId AND date = :date AND id NOT LIKE 'cg_%'
         ORDER BY time ASC, id ASC
         """
     )
@@ -66,6 +69,27 @@ interface MedTrackDao {
         userId: String,
         date: String
     ): Flow<List<MedicationSchedule>>
+
+    @Query(
+        """
+        SELECT * FROM medication_schedules
+        WHERE ownerId = :ownerId AND id LIKE 'cg_%'
+        """
+    )
+    suspend fun getCaregiverReminderSchedules(
+        ownerId: String
+    ): List<MedicationSchedule>
+
+    @Query(
+        """
+        DELETE FROM medication_schedules
+        WHERE ownerId = :ownerId AND id IN (:ids)
+        """
+    )
+    suspend fun deleteSchedulesByIds(
+        ownerId: String,
+        ids: List<String>
+    )
 
     @Query(
         """

@@ -40,8 +40,7 @@ object ReminderMapper {
             schedule.status != "Pending" ||
             schedule.ownerId.isBlank() ||
             schedule.id.isBlank() ||
-            schedule.medicineName.isBlank() ||
-            schedule.dose.isBlank()
+            schedule.medicineName.isBlank()
         ) {
             return null
         }

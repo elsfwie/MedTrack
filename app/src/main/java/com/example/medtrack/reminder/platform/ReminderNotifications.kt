@@ -91,28 +91,30 @@ class ReminderNotifications(
             .setContentText("Ada pengingat jadwal obat.")
             .build()
 
+        val detailText = if (candidate.dose.isNotBlank()) {
+            "${candidate.medicineName} · ${candidate.dose}"
+        } else {
+            candidate.medicineName
+        }
+
         val notification = NotificationCompat.Builder(
             appContext,
             CHANNEL_ID
         )
             .setSmallIcon(R.drawable.ic_medication_notification)
-            .setContentTitle("Waktunya jadwal obat")
-            .setContentText(
-                "${candidate.medicineName} · ${candidate.dose}"
-            )
+            .setContentTitle("Medication Schedule")
+            .setContentText(detailText)
             .setStyle(
                 NotificationCompat.BigTextStyle()
-                    .bigText(
-                        "${candidate.medicineName}\n${candidate.dose}"
-                    )
+                    .bigText(detailText)
             )
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPublicVersion(publicVersion)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
             .build()
 
         return try {
@@ -135,7 +137,7 @@ class ReminderNotifications(
         ReminderIntents.uri("notification", key).toString()
 
     companion object {
-        const val CHANNEL_ID = "medication_reminders_v1"
+        const val CHANNEL_ID = "medication_reminders_v2"
 
         private const val NOTIFICATION_ID = 1
     }
