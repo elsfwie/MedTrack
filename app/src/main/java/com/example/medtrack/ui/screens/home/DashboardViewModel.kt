@@ -82,6 +82,9 @@ class DashboardViewModel @Inject constructor(
     private val alarmSchedules =
         (context.applicationContext as MedTrackApplication).patientAlarmSchedules
 
+    private val patientDeviceId =
+        (context.applicationContext as MedTrackApplication).patientDeviceId
+
     private val selectedEpochDay = savedStateHandle.getStateFlow(
         "selected_epoch_day",
         LocalDate.now().toEpochDay()
@@ -152,14 +155,16 @@ class DashboardViewModel @Inject constructor(
                 }
                 while (true) {
                     try {
-                        val medications = alarmSchedules.refresh(user)
-                            .map { medication ->
-                                if (date == LocalDate.now()) {
-                                    medication
-                                } else {
-                                    medication.copy(status = "Pending")
-                                }
-                            }
+                        // status asli per tanggal
+                        val medications = if (date == LocalDate.now()) {
+                            alarmSchedules.refresh(user)
+                        } else {
+                            PatientAuthApi.getMyMedications(
+                                patientId = user.id,
+                                deviceId = patientDeviceId,
+                                date = date
+                            )
+                        }
                         clearSettledOptimistic(date)
                         emit(
                             DashboardUiState(

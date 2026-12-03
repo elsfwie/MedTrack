@@ -123,9 +123,11 @@ object PatientAuthApi {
 
     suspend fun getMyMedications(
         patientId: String,
-        deviceId: String
+        deviceId: String,
+        // tanggal riwayat status
+        date: LocalDate = LocalDate.now()
     ): List<MedicationSchedule> = withContext(Dispatchers.IO) {
-        val today = LocalDate.now().toString()
+        val today = date.toString()
         val body = readPatientResource(
             "/patient/medications?log_date=$today",
             patientId,
