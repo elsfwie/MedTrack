@@ -8,7 +8,6 @@ import com.example.medtrack.repository.BackendPatientRepository
 import com.example.medtrack.repository.BackendSharingRepository
 import android.provider.Settings
 import android.util.Log
-import androidx.room.Room
 import com.example.medtrack.alarm.PatientAlarmCoordinator
 import com.example.medtrack.alarm.PatientAlarmNotification
 import com.example.medtrack.alarm.PatientAlarmScheduler
@@ -23,7 +22,6 @@ import com.example.medtrack.reminder.platform.ReminderNotifications
 import com.example.medtrack.reminder.platform.ReminderWork
 import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.repository.DummyDataInitializer
-import com.example.medtrack.repository.FakeAuthRepository
 import com.example.medtrack.repository.LocalDataRepository
 import com.example.medtrack.repository.LocalPatientRepository
 import com.example.medtrack.repository.LocalPatientScheduleRepository
@@ -31,10 +29,7 @@ import com.example.medtrack.repository.LocalReminderRepository
 import com.example.medtrack.repository.PatientRepository
 import com.example.medtrack.repository.PatientScheduleRepository
 import com.example.medtrack.repository.ReminderRepository
-import com.example.medtrack.repository.SessionStore
 import com.example.medtrack.repository.SharingRepository
-import com.example.medtrack.repository.local.DatabaseMigrations
-import com.example.medtrack.repository.local.IntegrationMigrations
 import com.example.medtrack.repository.local.MedTrackDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +48,7 @@ import kotlinx.coroutines.launch
 import com.example.medtrack.repository.PatientAlarmScheduleRepository
 import com.example.medtrack.repository.PatientAuthApi
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 
 @HiltAndroidApp
 class MedTrackApplication : Application() {
@@ -60,27 +56,12 @@ class MedTrackApplication : Application() {
     private val applicationScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val authRepository: AuthRepository by lazy {
-        FakeAuthRepository(
-            sessionStore = SessionStore(this),
-            applicationScope = applicationScope
-        )
-    }
+    // satu instance dari Hilt
+    @Inject
+    lateinit var authRepository: AuthRepository
 
-    internal val database: MedTrackDatabase by lazy {
-        Room.databaseBuilder(
-            applicationContext,
-            MedTrackDatabase::class.java,
-            "medtrack.db"
-        )
-            .addMigrations(
-                DatabaseMigrations.MIGRATION_1_2,
-                DatabaseMigrations.MIGRATION_2_3,
-                DatabaseMigrations.MIGRATION_3_4,
-                IntegrationMigrations.FROM_4
-            )
-            .build()
-    }
+    @Inject
+    lateinit var database: MedTrackDatabase
 
     val localDataRepository: LocalDataRepository by lazy {
         LocalDataRepository(database)

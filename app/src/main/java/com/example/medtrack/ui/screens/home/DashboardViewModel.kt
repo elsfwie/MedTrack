@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.medtrack.MedTrackApplication
 import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
 import com.example.medtrack.model.UserRole
@@ -73,6 +74,10 @@ class DashboardViewModel @Inject constructor(
     private val statusPreferences =
         context.getSharedPreferences("caregiver_dashboard_status", Context.MODE_PRIVATE)
 
+    // sumber jadwal pasien
+    private val alarmSchedules =
+        (context.applicationContext as MedTrackApplication).patientAlarmSchedules
+
     private val selectedEpochDay = savedStateHandle.getStateFlow(
         "selected_epoch_day",
         LocalDate.now().toEpochDay()
@@ -107,7 +112,11 @@ class DashboardViewModel @Inject constructor(
         user: AuthUser,
         date: LocalDate
     ): Flow<DashboardUiState> =
-        repository.observeSchedules(user, date)
+        // pasien: jadwal dari backend
+        BackendApi.dataVersion
+            .flatMapLatest {
+                flow { emit(alarmSchedules.refresh(user)) }
+            }
             .map { medications ->
                 DashboardUiState(
                     date = date,
