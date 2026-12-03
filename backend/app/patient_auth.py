@@ -89,10 +89,12 @@ def patient_caregivers(patient_id: UUID = Depends(current_patient)):
     with engine.connect() as conn:
         rows = conn.execute(
             text(
+                # owner + everyone it got shared with
                 "select distinct c.id, c.name, c.email "
-                "from shared_patients sp "
-                "left join caregivers c on c.id = sp.shared_by "
-                "where sp.patient_id = :pid and sp.revoked_at is null"
+                "from caregivers c "
+                "where c.id = (select created_by from patients where id = :pid) "
+                "or c.id in (select sp.caregiver_id from shared_patients sp "
+                "where sp.patient_id = :pid and sp.revoked_at is null)"
             ),
             {"pid": patient_id},
         ).fetchall()
