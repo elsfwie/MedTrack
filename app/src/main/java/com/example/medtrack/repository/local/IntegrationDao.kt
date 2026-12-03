@@ -333,4 +333,53 @@ interface IntegrationDao {
     suspend fun markOpened(
         patientId: String
     )
+
+    @Query(
+        """
+        SELECT o.* FROM alarm_occurrences o
+        JOIN patient_schedules s
+            ON s.id = o.scheduleId
+        WHERE o.patientId = :patientId
+        AND s.patientId = :patientId
+        AND o.revision = s.revision
+        AND s.enabled = 1
+        AND o.state = 'RINGING'
+        """
+    )
+    suspend fun ringingOccurrences(
+        patientId: String
+    ): List<AlarmOccurrenceEntity>
+
+    @Query(
+        """
+        UPDATE alarm_occurrences
+        SET state = 'OPENED'
+        WHERE patientId = :patientId
+        AND id IN (:ids)
+        AND state = 'RINGING'
+        """
+    )
+    suspend fun markRingingResolvedByIds(
+        patientId: String,
+        ids: List<String>
+    )
+
+    @Query(
+        """
+        UPDATE alarm_occurrences
+        SET state = 'OPENED'
+        WHERE patientId = :patientId
+        AND scheduleId = :scheduleId
+        AND (
+            state = 'RINGING'
+            OR (state = 'SCHEDULED' AND (id LIKE :snoozePattern OR id LIKE :todayPattern))
+        )
+        """
+    )
+    suspend fun resolveScheduleForToday(
+        patientId: String,
+        scheduleId: String,
+        snoozePattern: String,
+        todayPattern: String
+    )
 }

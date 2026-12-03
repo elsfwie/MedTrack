@@ -1,5 +1,6 @@
 package com.example.medtrack.alarm
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -10,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.example.medtrack.MedTrackApplication
 import com.example.medtrack.model.AuthSession
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PatientAlarmService : Service() {
 
@@ -37,6 +40,7 @@ class PatientAlarmService : Service() {
     private val claimedIds = MutableStateFlow<Set<String>>(emptySet())
     private var player: MediaPlayer? = null
     private var observing = false
+    private var lastNotificationSignature: String? = null
 
     private val app: MedTrackApplication
         get() = application as MedTrackApplication
@@ -59,7 +63,11 @@ class PatientAlarmService : Service() {
             ServiceCompat.startForeground(
                 this,
                 PatientAlarmNotification.ID,
-                PatientAlarmNotification.build(this),
+                PatientAlarmNotification.build(
+                    context = this,
+                    activeOccurrenceIds = claimedIds.value + id,
+                    onlyAlertOnce = true
+                ),
                 if (Build.VERSION.SDK_INT >= 29) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
                 } else {
@@ -103,6 +111,7 @@ class PatientAlarmService : Service() {
         return START_NOT_STICKY
     }
 
+    @SuppressLint("MissingPermission")
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeActiveAlarms() {
         scope.launch {
@@ -116,14 +125,14 @@ class PatientAlarmService : Service() {
                         } else {
                             combine(
                                 app.database.integrationDao().observeRinging(user.id),
-                                app.appVisible,
                                 claimedIds
-                            ) { rows, visible, activeIds ->
+                            ) { rows, activeIds ->
+                                val activeRows = rows.filter { row -> row.id in activeIds }
                                 AlarmState(
                                     patientId = user.id,
-                                    visible = visible,
-                                    shouldRing = !visible &&
-                                            rows.any { row -> row.id in activeIds }
+                                    activeIds = activeRows.map { it.id },
+                                    scheduleIds = activeRows.map { it.scheduleId }.distinct(),
+                                    shouldRing = activeRows.isNotEmpty()
                                 )
                             }
                         }
@@ -131,21 +140,12 @@ class PatientAlarmService : Service() {
                     .collect { state ->
                         if (state.shouldRing) {
                             startSound()
+                            updateAlarmNotification(state.scheduleIds, state.activeIds)
                             return@collect
                         }
 
                         stopSound()
-
-                        val patientId = state.patientId
-                        if (state.visible && patientId != null) {
-                            // tetap tampilkan notif
-                            if (claimedIds.value.isNotEmpty()) {
-                                PatientAlarmNotification.showInApp(this@PatientAlarmService)
-                                claimedIds.value = emptySet()
-                            }
-                            app.database.integrationDao().markOpened(patientId)
-                        }
-
+                        lastNotificationSignature = null
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
@@ -154,9 +154,50 @@ class PatientAlarmService : Service() {
             } catch (exception: Exception) {
                 Log.e(TAG, "Alarm observation failed.", exception)
                 stopSound()
+                lastNotificationSignature = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun updateAlarmNotification(
+        scheduleIds: List<String>,
+        activeIds: List<String>
+    ) {
+        val label = withContext(Dispatchers.IO) {
+            val dao = app.database.integrationDao()
+            scheduleIds.mapNotNull { scheduleId ->
+                dao.schedule(scheduleId)?.let { schedule ->
+                    val name = schedule.medicineName.trim()
+                    val dose = schedule.dose.trim()
+                    when {
+                        name.isNotEmpty() && dose.isNotEmpty() -> "$name $dose"
+                        name.isNotEmpty() -> name
+                        else -> null
+                    }
+                }
+            }.joinToString(", ")
+        }.takeIf { it.isNotBlank() }
+
+        val signature = "${label.orEmpty()}|${activeIds.sorted().joinToString(",")}"
+        if (signature == lastNotificationSignature) return
+        lastNotificationSignature = signature
+
+        val notification = PatientAlarmNotification.build(
+            context = this,
+            medicineLabel = label,
+            activeOccurrenceIds = activeIds,
+            onlyAlertOnce = false
+        )
+
+        try {
+            NotificationManagerCompat.from(this).notify(
+                PatientAlarmNotification.ID,
+                notification
+            )
+        } catch (_: SecurityException) {
         }
     }
 
@@ -219,7 +260,8 @@ class PatientAlarmService : Service() {
 
     private data class AlarmState(
         val patientId: String? = null,
-        val visible: Boolean = false,
+        val activeIds: List<String> = emptyList(),
+        val scheduleIds: List<String> = emptyList(),
         val shouldRing: Boolean = false
     )
 

@@ -425,9 +425,13 @@ class DashboardViewModel @Inject constructor(
         optimisticStatuses.update { it + (optKey to targetStatus) }
 
         viewModelScope.launch {
+            val app = context.applicationContext as MedTrackApplication
+            // Langsung hentikan alarm/snooze untuk jadwal ini saat pasien menekan centang atau silang
+            runCatching {
+                app.patientAlarmCoordinator.resolveSchedule(user.id, medication.id)
+            }
             try {
-                val patientDeviceId =
-                    (context.applicationContext as MedTrackApplication).patientDeviceId
+                val patientDeviceId = app.patientDeviceId
                 statusWriteMutex.withLock {
                     PatientAuthApi.logMedicationStatus(
                         patientId = user.id,

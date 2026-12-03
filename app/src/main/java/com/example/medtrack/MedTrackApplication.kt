@@ -162,28 +162,6 @@ class MedTrackApplication : Application() {
                 ) {
                     resumed += activity
                     visible.value = resumed.isNotEmpty()
-
-                    applicationScope.launch {
-                        try {
-                            val user =
-                                authRepository.currentUser.value
-
-                            if (
-                                user?.role == UserRole.PATIENT
-                            ) {
-                                database.integrationDao()
-                                    .markOpened(user.id)
-                            }
-                        } catch (exception: CancellationException) {
-                            throw exception
-                        } catch (exception: Exception) {
-                            android.util.Log.e(
-                                "PatientAlarm",
-                                "Cannot record opened alarm.",
-                                exception
-                            )
-                        }
-                    }
                 }
 
                 override fun onActivityPaused(

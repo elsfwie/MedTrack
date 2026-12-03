@@ -61,6 +61,10 @@ object OccurrencePlanner {
         val parts = id.split('|')
         if (parts.size != 4) return null
 
+        if (parts[2] == SNOOZE_MARKER) {
+            return parts[3].toLongOrNull()
+        }
+
         val local = try {
             LocalDateTime.parse("${parts[2]}T${parts[3]}")
         } catch (_: DateTimeParseException) {
@@ -69,6 +73,14 @@ object OccurrencePlanner {
 
         return resolveInstant(local, zone)?.toEpochMilli()
     }
+
+    fun snoozeId(
+        scheduleId: String,
+        revision: String,
+        triggerAtMillis: Long
+    ): String = "$scheduleId|$revision|$SNOOZE_MARKER|$triggerAtMillis"
+
+    const val SNOOZE_MARKER = "SNOOZE"
 
     private fun resolveInstant(
         local: LocalDateTime,

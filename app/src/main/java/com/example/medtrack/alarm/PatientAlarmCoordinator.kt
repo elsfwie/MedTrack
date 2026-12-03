@@ -10,6 +10,7 @@ import com.example.medtrack.repository.local.AlarmOccurrenceEntity
 import com.example.medtrack.repository.local.MedTrackDatabase
 import com.example.medtrack.repository.local.toModel
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -149,6 +150,83 @@ class PatientAlarmCoordinator(
         }
     }
 
+    suspend fun snooze(
+        ids: Set<String> = emptySet(),
+        delayMillis: Long = SNOOZE_DURATION_MILLIS
+    ) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val session = ready()
+            val user = (session as? AuthSession.SignedIn)?.user ?: return@withLock
+            if (user.role != UserRole.PATIENT) return@withLock
+
+            val snoozeAt = System.currentTimeMillis() + delayMillis
+            val snoozed = db.withTransaction {
+                checkSession(session)
+
+                val ringing = dao.ringingOccurrences(user.id)
+                val targets = if (ids.isEmpty()) {
+                    ringing
+                } else {
+                    ringing.filter { it.id in ids }.ifEmpty { ringing }
+                }
+
+                if (targets.isEmpty()) {
+                    return@withTransaction emptyList<AlarmOccurrenceEntity>()
+                }
+
+                dao.markRingingResolvedByIds(
+                    patientId = user.id,
+                    ids = targets.map { it.id }
+                )
+
+                val created = targets
+                    .distinctBy { it.scheduleId }
+                    .map { row ->
+                        AlarmOccurrenceEntity(
+                            id = OccurrencePlanner.snoozeId(
+                                scheduleId = row.scheduleId,
+                                revision = row.revision,
+                                triggerAtMillis = snoozeAt
+                            ),
+                            scheduleId = row.scheduleId,
+                            patientId = row.patientId,
+                            revision = row.revision,
+                            triggerAtMillis = snoozeAt,
+                            state = "SCHEDULED"
+                        )
+                    }
+
+                dao.insertOccurrences(created)
+                checkSession(session)
+                created
+            }
+
+            if (snoozed.isNotEmpty() && alarmsAllowed()) {
+                val previousIds = prefs.getStringSet("ids", emptySet()).orEmpty().toSet()
+                val newIds = snoozed.map { it.id }.toSet()
+                saveRegisteredIds(previousIds + newIds)
+                for (occurrence in snoozed) {
+                    checkSession(session)
+                    scheduler.schedule(occurrence.id, occurrence.triggerAtMillis)
+                }
+            }
+        }
+    }
+
+    suspend fun resolveSchedule(
+        patientId: String,
+        scheduleId: String
+    ) = withContext(Dispatchers.IO) {
+        val today = LocalDate.now().toString()
+        dao.resolveScheduleForToday(
+            patientId = patientId,
+            scheduleId = scheduleId,
+            snoozePattern = "%|${OccurrencePlanner.SNOOZE_MARKER}|%",
+            todayPattern = "%|$today|%"
+        )
+        runCatching { reconcile() }
+    }
+
     private suspend fun ready(): AuthSession =
         withTimeout(4_000L) {
             auth.sessionState.first { it !is AuthSession.Checking }
@@ -172,6 +250,7 @@ class PatientAlarmCoordinator(
 
     companion object {
         const val LATE_WINDOW = 10 * 60 * 1_000L
+        const val SNOOZE_DURATION_MILLIS = 5 * 60 * 1_000L
         private const val RETENTION_WINDOW = 30L * 24 * 60 * 60 * 1_000
     }
 }

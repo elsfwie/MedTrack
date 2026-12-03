@@ -99,7 +99,13 @@ class PatientAlarmScheduler(
         const val ACTION =
             "com.example.medtrack.PATIENT_ALARM"
 
+        const val ACTION_SNOOZE =
+            "com.example.medtrack.PATIENT_ALARM_SNOOZE"
+
         const val EXTRA_ID =
             "occurrence_id"
+
+        const val EXTRA_IDS =
+            "occurrence_ids"
     }
 }

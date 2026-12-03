@@ -1,6 +1,7 @@
 package com.example.medtrack.repository
 
 import androidx.room.withTransaction
+import com.example.medtrack.alarm.OccurrencePlanner
 import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
 import com.example.medtrack.model.UserProfile
@@ -8,6 +9,7 @@ import com.example.medtrack.model.UserRole
 import com.example.medtrack.repository.local.MedTrackDatabase
 import com.example.medtrack.repository.local.PatientEntity
 import com.example.medtrack.repository.local.PatientScheduleEntity
+import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -128,11 +130,27 @@ class PatientAlarmScheduleRepository(
                 dao.deleteSchedule(removedId)
             }
 
+            val today = LocalDate.now().toString()
+            val snoozePattern = "%|${OccurrencePlanner.SNOOZE_MARKER}|%"
+            val todayPattern = "%|$today|%"
+            for (medication in medications) {
+                val normalizedStatus = medication.status.trim().lowercase()
+                if (normalizedStatus in RESOLVED_STATUSES) {
+                    dao.resolveScheduleForToday(
+                        patientId = user.id,
+                        scheduleId = medication.id,
+                        snoozePattern = snoozePattern,
+                        todayPattern = todayPattern
+                    )
+                }
+            }
+
             check(users.value == user) { "Sesi pasien berubah." }
         }
     }
 
     private companion object {
         val TIME_PATTERN = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+        val RESOLVED_STATUSES = setOf("taken", "done", "completed", "skipped", "not", "missed")
     }
 }

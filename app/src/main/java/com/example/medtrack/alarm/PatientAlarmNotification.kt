@@ -98,7 +98,12 @@ object PatientAlarmNotification {
         }
     }
 
-    fun build(context: Context): Notification {
+    fun build(
+        context: Context,
+        medicineLabel: String? = null,
+        activeOccurrenceIds: Collection<String> = emptyList(),
+        onlyAlertOnce: Boolean = true
+    ): Notification {
         val open = PendingIntent.getActivity(
             context,
             ID,
@@ -113,21 +118,49 @@ object PatientAlarmNotification {
                     PendingIntent.FLAG_IMMUTABLE
         )
 
+        val snoozeIntent = Intent(context, PatientAlarmReceiver::class.java)
+            .setAction(PatientAlarmScheduler.ACTION_SNOOZE)
+            .putStringArrayListExtra(
+                PatientAlarmScheduler.EXTRA_IDS,
+                ArrayList(activeOccurrenceIds)
+            )
+
+        val snoozePendingIntent = PendingIntent.getBroadcast(
+            context,
+            ID + 2,
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val cleanLabel = medicineLabel?.trim()?.takeIf { it.isNotEmpty() }
+        val shortText = if (cleanLabel != null) {
+            "Segera minum obat untuk $cleanLabel."
+        } else {
+            "Segera minum obat Anda sekarang."
+        }
+        val bigText = if (cleanLabel != null) {
+            "Segera minum obat untuk $cleanLabel.\nTandai centang (✓) atau silang (✕) di MedTrack untuk mematikan alarm."
+        } else {
+            "Segera minum obat Anda sekarang.\nTandai centang (✓) atau silang (✕) di MedTrack untuk mematikan alarm."
+        }
+
         return NotificationCompat.Builder(
             context,
             CHANNEL
         )
             .setSmallIcon(R.drawable.ic_patient_alarm)
-            .setContentTitle("Pengingat jadwal obat")
-            .setContentText(
-                "Buka MedTrack untuk menghentikan suara alarm."
-            )
+            .setContentTitle("Waktunya Minum Obat")
+            .setContentText(shortText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
+            .addAction(0, "Snooze 5 menit", snoozePendingIntent)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setOnlyAlertOnce(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setOnlyAlertOnce(onlyAlertOnce)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
     }
 }
