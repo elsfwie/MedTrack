@@ -64,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -505,7 +506,7 @@ fun CaregiverPatientsScreen(
                 }
             }
 
-            // opsi select all aktif apabila pada mode selection
+            // opsi select all + cancel aktif apabila pada mode selection
             AnimatedVisibility(
                 visible = isSelectionMode,
                 enter = fadeIn(),
@@ -514,33 +515,53 @@ fun CaregiverPatientsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 4.dp)
-                        .clickable {
-                            if (isAllSelected) {
-                                selectedPatientIds = emptySet()
-                            } else {
-                                selectedPatientIds = visiblePatientIds
-                            }
-                        },
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(top = 12.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = if (isAllSelected) {
-                            Icons.Filled.CheckCircle
-                        } else {
-                            Icons.Outlined.RadioButtonUnchecked
-                        },
-                        contentDescription = "Select All",
-                        tint = tertiaryColor,
-                        modifier = Modifier.size(28.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (isAllSelected) {
+                                    selectedPatientIds = emptySet()
+                                } else {
+                                    selectedPatientIds = visiblePatientIds
+                                }
+                            }
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isAllSelected) {
+                                Icons.Filled.CheckCircle
+                            } else {
+                                Icons.Outlined.RadioButtonUnchecked
+                            },
+                            contentDescription = "Select All",
+                            tint = tertiaryColor,
+                            modifier = Modifier.size(26.dp)
+                        )
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Text(
+                            text = "Select All",
+                            color = tertiaryColor,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
 
                     Text(
-                        text = "Select All",
-                        color = tertiaryColor,
-                        fontSize = 14.sp
+                        text = "Cancel",
+                        color = primaryColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { clearSelection() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }

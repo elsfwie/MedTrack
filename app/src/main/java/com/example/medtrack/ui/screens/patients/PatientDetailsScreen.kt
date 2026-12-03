@@ -1,36 +1,51 @@
 package com.example.medtrack.ui.screens.patients
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.medtrack.R
 import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.ui.components.Header
@@ -91,20 +107,149 @@ fun PatientDetailsScreen(
     onShareCodeClick: () -> Unit = {},
     onAddScheduleClick: () -> Unit = {},
     onScheduleClick: (PatientScheduleItem) -> Unit = {},
+    onDeleteSchedules: (Set<String>) -> Unit = {},
     // kode klaim asli dari backend; null kalau pasien belum punya kode
     claimCode: String? = null,
     claimBoundInfo: String? = null,
     onRetryClaimCode: () -> Unit = {}
 ) {
     var showShareDialog by rememberSaveable { mutableStateOf(false) }
+    var isSelectionMode by rememberSaveable { mutableStateOf(false) }
+    var selectedScheduleIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+
     val hasSchedule = schedules.isNotEmpty()
+    val allScheduleIds = schedules.map { it.id }.toSet()
+    val isAllSelected = allScheduleIds.isNotEmpty() && selectedScheduleIds.containsAll(allScheduleIds)
+
+    fun clearSelection() {
+        selectedScheduleIds = emptySet()
+        isSelectionMode = false
+    }
+
+    fun toggleScheduleSelection(scheduleId: String) {
+        selectedScheduleIds = if (scheduleId in selectedScheduleIds) {
+            selectedScheduleIds - scheduleId
+        } else {
+            selectedScheduleIds + scheduleId
+        }
+    }
+
+    LaunchedEffect(allScheduleIds) {
+        val validSelection = selectedScheduleIds.intersect(allScheduleIds)
+        if (validSelection != selectedScheduleIds) {
+            selectedScheduleIds = validSelection
+        }
+        if (allScheduleIds.isEmpty() && isSelectionMode) {
+            isSelectionMode = false
+        }
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        clearSelection()
+    }
 
     Scaffold(
         topBar = {
             Header(
                 title = "Patient Details",
-                onBackClick = onBackClick
+                onBackClick = {
+                    if (isSelectionMode) {
+                        clearSelection()
+                    } else {
+                        onBackClick()
+                    }
+                }
             )
+        },
+        bottomBar = {
+            AnimatedVisibility(
+                visible = isSelectionMode,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .padding(top = 12.dp, bottom = 16.dp)
+                            .height(64.dp)
+                            .background(
+                                color = tertiaryColor,
+                                shape = RoundedCornerShape(20.dp)
+                            )
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .background(
+                                        color = secondaryColor,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = selectedScheduleIds.size.toString(),
+                                    color = tertiaryColor,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Text(
+                                text = if (selectedScheduleIds.size > 1) {
+                                    "Selected Schedules"
+                                } else {
+                                    "Selected Schedule"
+                                },
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                if (selectedScheduleIds.isNotEmpty()) {
+                                    showDeleteDialog = true
+                                }
+                            },
+                            enabled = selectedScheduleIds.isNotEmpty(),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .background(
+                                    color = if (selectedScheduleIds.isNotEmpty()) {
+                                        Color.White
+                                    } else {
+                                        Color.White.copy(alpha = 0.5f)
+                                    },
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete selected schedules",
+                                tint = tertiaryColor
+                            )
+                        }
+                    }
+                }
+            }
         },
         containerColor = Color.White
     ) { innerPadding ->
@@ -249,12 +394,65 @@ fun PatientDetailsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 if (hasSchedule) {
-                    Text(
-                        text = "Tap a schedule below to edit.",
-                        fontSize = 14.sp,
-                        color = grayTextColor,
-                        modifier = Modifier.padding(start = 48.dp)
-                    )
+                    if (isSelectionMode) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedScheduleIds = if (isAllSelected) {
+                                            emptySet()
+                                        } else {
+                                            allScheduleIds
+                                        }
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isAllSelected) {
+                                        Icons.Filled.CheckCircle
+                                    } else {
+                                        Icons.Outlined.RadioButtonUnchecked
+                                    },
+                                    contentDescription = "Select All",
+                                    tint = tertiaryColor,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Select All",
+                                    color = tertiaryColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+
+                            Text(
+                                text = "Cancel",
+                                color = primaryColor,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { clearSelection() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Tap a schedule to edit, or hold to delete.",
+                            fontSize = 14.sp,
+                            color = grayTextColor,
+                            modifier = Modifier.padding(start = 48.dp)
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -265,39 +463,57 @@ fun PatientDetailsScreen(
                         schedules.forEach { item ->
                             ScheduleItemCard(
                                 schedule = item,
-                                onClick = { onScheduleClick(item) }
+                                isSelectionMode = isSelectionMode,
+                                isSelected = item.id in selectedScheduleIds,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        toggleScheduleSelection(item.id)
+                                    } else {
+                                        onScheduleClick(item)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!isSelectionMode) {
+                                        isSelectionMode = true
+                                        selectedScheduleIds = setOf(item.id)
+                                    } else {
+                                        toggleScheduleSelection(item.id)
+                                    }
+                                }
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    if (!isSelectionMode) {
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Button(
-                            onClick = onAddScheduleClick,
-                            shape = RoundedCornerShape(20.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = primaryColor,
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                            modifier = Modifier.height(38.dp)
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Add",
-                                modifier = Modifier.size(16.dp),
-                                tint = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Add Schedule",
-                                fontSize = 13.sp,
-                                color = Color.White
-                            )
+                            Button(
+                                onClick = onAddScheduleClick,
+                                shape = RoundedCornerShape(20.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = primaryColor,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                                modifier = Modifier.height(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = Color.White
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Add Schedule",
+                                    fontSize = 13.sp,
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
                 } else {
@@ -349,6 +565,103 @@ fun PatientDetailsScreen(
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
+    if (showDeleteDialog) {
+        Dialog(
+            onDismissRequest = { showDeleteDialog = false }
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = Color.White,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (selectedScheduleIds.size > 1) {
+                            "Remove Schedules?"
+                        } else {
+                            "Remove this Schedule?"
+                        },
+                        color = tertiaryColor,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = if (selectedScheduleIds.size > 1) {
+                            "Do you want to remove these ${selectedScheduleIds.size} schedules from this patient?"
+                        } else {
+                            "Do you want to remove this schedule from this patient?"
+                        },
+                        color = primaryColor,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 20.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(32.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = { showDeleteDialog = false },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = secondaryColor,
+                                contentColor = primaryColor
+                            ),
+                            shape = RoundedCornerShape(24.dp),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val idsToDelete = selectedScheduleIds
+                                showDeleteDialog = false
+                                clearSelection()
+                                onDeleteSchedules(idsToDelete)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = primaryColor,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(24.dp),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = "Yes, Remove",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showShareDialog) {
         ShareCodeDialog(
             patientCode = claimCode ?: "-", // kode asli dari backend; "-" kalau pasien belum punya kode
@@ -477,10 +790,14 @@ private fun ExpandableInfoSection(iconResId: Int, title: String, content: String
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ScheduleItemCard(
     schedule: PatientScheduleItem,
-    onClick: () -> Unit
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val weekLetters = listOf("M", "T", "W", "T", "F", "S", "S")
     val formattedTimes = schedule.reminderTimes.joinToString(", ") { raw ->
@@ -499,13 +816,40 @@ private fun ScheduleItemCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White)
-            .border(1.dp, primaryColor, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .background(
+                if (isSelectionMode && isSelected) {
+                    secondaryColor.copy(alpha = 0.45f)
+                } else {
+                    Color.White
+                }
+            )
+            .border(
+                width = if (isSelectionMode && isSelected) 1.5.dp else 1.dp,
+                color = if (isSelectionMode && isSelected) tertiaryColor else primaryColor,
+                shape = RoundedCornerShape(18.dp)
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
+        if (isSelectionMode) {
+            Icon(
+                imageVector = if (isSelected) {
+                    Icons.Filled.CheckCircle
+                } else {
+                    Icons.Outlined.RadioButtonUnchecked
+                },
+                contentDescription = if (isSelected) "Selected" else "Not selected",
+                tint = tertiaryColor,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+        }
+
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "${schedule.medicineName} · ${schedule.dosage}",

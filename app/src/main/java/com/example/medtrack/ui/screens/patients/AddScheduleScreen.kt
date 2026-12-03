@@ -92,26 +92,69 @@ private val dosageForms = listOf("Tablet", "Capsule", "Syrup", "Powder", "Inject
 fun AddScheduleScreen(
     onBackClick: () -> Unit = {},
     onSaveSchedule: (PatientScheduleItem) -> Unit = {},
+    initialSchedule: PatientScheduleItem? = null,
+    isSaving: Boolean = false
 ) {
+    val isEditMode = initialSchedule != null
+    val initialKey = initialSchedule?.id ?: "new"
+    val normalizedInitialTimes = remember(initialSchedule) {
+        initialSchedule?.reminderTimes
+            ?.mapNotNull { raw ->
+                val clean = raw.trim()
+                when {
+                    clean.isEmpty() || clean == "Set time" || clean == "null" -> null
+                    clean.length >= 5 && clean[2] == ':' -> clean.substring(0, 5)
+                    else -> clean
+                }
+            }
+            .orEmpty()
+    }
+    val initialFreqCount = normalizedInitialTimes.size.coerceAtLeast(1)
 
-    var medicineName by rememberSaveable { mutableStateOf("") }
-    var dosage by rememberSaveable { mutableStateOf("") }
-    var selectedDosageForm by rememberSaveable { mutableStateOf("") }
+    var medicineName by rememberSaveable(initialKey) {
+        mutableStateOf(initialSchedule?.medicineName.orEmpty())
+    }
+    var dosage by rememberSaveable(initialKey) {
+        mutableStateOf(initialSchedule?.dosage.orEmpty())
+    }
+    var selectedDosageForm by rememberSaveable(initialKey) {
+        mutableStateOf(initialSchedule?.dosageForm.orEmpty())
+    }
     var expandedDosageMenu by remember { mutableStateOf(false) }
 
-    var selectedDays by rememberSaveable { mutableStateOf(setOf<Int>()) }
-    var isAllDay by rememberSaveable { mutableStateOf(false) }
+    var selectedDays by rememberSaveable(initialKey) {
+        mutableStateOf(
+            if (initialSchedule != null) {
+                initialSchedule.selectedDays.ifEmpty { (0..6).toSet() }
+            } else {
+                setOf()
+            }
+        )
+    }
+    var isAllDay by rememberSaveable(initialKey) {
+        mutableStateOf(selectedDays.size == 7)
+    }
 
     val intakeTimings = listOf("Before Meals", "After Meals")
-    var selectedIntakeTiming by rememberSaveable { mutableStateOf("") }
+    var selectedIntakeTiming by rememberSaveable(initialKey) {
+        mutableStateOf(initialSchedule?.intakeTiming.orEmpty())
+    }
     var expandedIntakeMenu by remember { mutableStateOf(false) }
 
-    var frequency by rememberSaveable { mutableStateOf("1") }
+    var frequency by rememberSaveable(initialKey) {
+        mutableStateOf(initialFreqCount.toString())
+    }
     val frequencyCount = frequency.toIntOrNull()?.coerceAtLeast(1) ?: 1
 
-
-    var reminderTimes by rememberSaveable { mutableStateOf(List(frequencyCount) { "Set time" }) }
-
+    var reminderTimes by rememberSaveable(initialKey) {
+        mutableStateOf(
+            if (normalizedInitialTimes.isNotEmpty()) {
+                normalizedInitialTimes
+            } else {
+                List(frequencyCount) { "Set time" }
+            }
+        )
+    }
 
     var showTimePickerDialog by remember { mutableStateOf(false) }
     var editingDoseIndex by remember { mutableStateOf(-1) }
@@ -130,7 +173,10 @@ fun AddScheduleScreen(
 
     Scaffold(
         topBar = {
-            Header(title = "Add Schedule", onBackClick = onBackClick)
+            Header(
+                title = if (isEditMode) "Edit Schedule" else "Add Schedule",
+                onBackClick = onBackClick
+            )
         },
         containerColor = MedTrackBackground
     ) { innerPadding ->
@@ -421,10 +467,30 @@ fun AddScheduleScreen(
             Spacer(Modifier.height(16.dp))
 
             // Save Button
+            val hasValidTime = reminderTimes.take(frequencyCount).any {
+                it.isNotBlank() && it != "Set time"
+            }
+            val canSave = if (isEditMode) {
+                !isSaving &&
+                    medicineName.isNotBlank() &&
+                    dosage.isNotBlank() &&
+                    selectedDays.isNotEmpty() &&
+                    hasValidTime
+            } else {
+                !isSaving &&
+                    medicineName.isNotBlank() &&
+                    dosage.isNotBlank() &&
+                    selectedDosageForm.isNotBlank() &&
+                    selectedDays.isNotEmpty() &&
+                    selectedIntakeTiming.isNotBlank() &&
+                    hasValidTime
+            }
+
             Button(
                 onClick = {
                     onSaveSchedule(
                         PatientScheduleItem(
+                            id = initialSchedule?.id ?: java.util.UUID.randomUUID().toString(),
                             medicineName = medicineName.trim(),
                             dosage = dosage.trim(),
                             dosageForm = selectedDosageForm,
@@ -434,11 +500,7 @@ fun AddScheduleScreen(
                         )
                     )
                 },
-                enabled = medicineName.isNotBlank() &&
-                        dosage.isNotBlank() &&
-                        selectedDosageForm.isNotBlank() &&
-                        selectedDays.isNotEmpty() &&
-                        selectedIntakeTiming.isNotBlank(),
+                enabled = canSave,
                 modifier = Modifier.fillMaxWidth().height(44.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -448,7 +510,15 @@ fun AddScheduleScreen(
                     disabledContentColor = MedTrackOnPrimary
                 )
             ) {
-                Text(text = "Save Schedule", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = when {
+                        isSaving -> "Saving..."
+                        isEditMode -> "Save Changes"
+                        else -> "Save Schedule"
+                    },
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -456,7 +526,13 @@ fun AddScheduleScreen(
 
     // Dialog Time
     if (showTimePickerDialog) {
+        val currentRaw = reminderTimes.getOrNull(editingDoseIndex).orEmpty()
+        val parts = currentRaw.split(":")
+        val initHour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 6
+        val initMinute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
         CustomTimePickerDialog(
+            initialHour = initHour,
+            initialMinute = initMinute,
             onDismiss = { showTimePickerDialog = false },
             onTimeSelected = { hour, minute ->
                 val formattedTime = String.format("%02d:%02d", hour, minute)
@@ -535,12 +611,14 @@ private fun ReminderTimeItem(doseNumber: Int, time: String, onClick: () -> Unit)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomTimePickerDialog(
+    initialHour: Int = 6,
+    initialMinute: Int = 0,
     onDismiss: () -> Unit,
     onTimeSelected: (Int, Int) -> Unit
 ) {
     // State utama
-    var selectedHour by remember { mutableStateOf(6) }
-    var selectedMinute by remember { mutableStateOf(0) }
+    var selectedHour by remember(initialHour) { mutableStateOf(initialHour.coerceIn(0, 23)) }
+    var selectedMinute by remember(initialMinute) { mutableStateOf(initialMinute.coerceIn(0, 59)) }
 
     // State untuk memicu fokus pindah ke menit
     var forceMinuteFocus by remember { mutableStateOf(false) }

@@ -1,6 +1,7 @@
 package com.example.medtrack.navigation
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -85,6 +86,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.medtrack.ui.screens.patients.EditPatientProfileViewModel
 import com.example.medtrack.reminder.platform.ReminderOpenRequest
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.coroutines.cancellation.CancellationException
@@ -669,31 +671,62 @@ private fun MedTrackGraph(
                 }.collectAsStateWithLifecycle(initialValue = emptyList())
 
                 val dataVersion by BackendApi.dataVersion.collectAsStateWithLifecycle()
+                val isOnlineCaregiver = !BackendApi.useDummy && !BackendApi.token.isNullOrBlank()
                 var backendMedications by remember(currentPatientId) {
                     mutableStateOf<List<PatientScheduleItem>>(emptyList())
+                }
+                var backendMedicationsLoaded by remember(currentPatientId) {
+                    mutableStateOf(false)
                 }
                 val intakePrefs = remember(context) {
                     context.getSharedPreferences("schedule_intake_timing", android.content.Context.MODE_PRIVATE)
                 }
+                val detailScope = rememberCoroutineScope()
+                var editingSchedule by remember(currentPatientId) {
+                    mutableStateOf<PatientScheduleItem?>(null)
+                }
+                var isSavingScheduleEdit by remember(currentPatientId) {
+                    mutableStateOf(false)
+                }
 
-                LaunchedEffect(currentPatientId, dataVersion) {
+                LaunchedEffect(currentPatientId, dataVersion, isOnlineCaregiver) {
                     if (currentPatientId.isBlank()) return@LaunchedEffect
-                    if (BackendApi.useDummy || BackendApi.token.isNullOrBlank()) return@LaunchedEffect
+                    if (!isOnlineCaregiver) return@LaunchedEffect
                     try {
                         backendMedications = BackendApi.getMedications(currentPatientId)
-                            .map { item ->
+                            .mapNotNull { item ->
                                 val obj = item.jsonObject
-                                val time = obj["time"]?.jsonPrimitive?.content
-                                val medName = obj["name"]?.jsonPrimitive?.content ?: ""
-                                val savedIntake = intakePrefs.getString("intake_${currentPatientId}_$medName", "").orEmpty()
-                                val savedTimesRaw = intakePrefs.getString("times_${currentPatientId}_$medName", null)
-                                val savedTimes = savedTimesRaw
+                                val medId = obj["id"]?.jsonPrimitive?.contentOrNull
+                                    ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                val medName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val rawTime = obj["time"]?.jsonPrimitive?.contentOrNull
+                                    ?.trim()
+                                    ?.takeIf { it.isNotBlank() && it != "null" }
+                                val normalizedBackendTime = rawTime?.let {
+                                    if (it.length >= 5 && it[2] == ':') it.substring(0, 5) else it
+                                }
+                                val savedForm = intakePrefs.getString("form_id_$medId", null)
+                                    ?: intakePrefs.getString("form_${currentPatientId}_$medName", "").orEmpty()
+                                val savedIntake = intakePrefs.getString("intake_id_$medId", null)
+                                    ?: intakePrefs.getString("intake_${currentPatientId}_$medName", "").orEmpty()
+                                val savedTimesRaw = intakePrefs.getString("times_id_$medId", null)
+                                    ?: intakePrefs.getString("times_${currentPatientId}_$medName", null)
+                                val parsedSavedTimes = savedTimesRaw
                                     ?.split(",")
                                     ?.map { it.trim() }
-                                    ?.filter { it.isNotEmpty() }
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?: listOfNotNull(time)
-                                val savedDaysRaw = intakePrefs.getString("days_${currentPatientId}_$medName", null)
+                                    ?.filter { it.isNotEmpty() && it != "Set time" && it != "null" }
+                                    ?.map { if (it.length >= 5 && it[2] == ':') it.substring(0, 5) else it }
+                                    .orEmpty()
+                                val savedTimes = when {
+                                    parsedSavedTimes.isEmpty() -> listOfNotNull(normalizedBackendTime)
+                                    parsedSavedTimes.size == 1 && normalizedBackendTime != null ->
+                                        listOf(normalizedBackendTime)
+                                    normalizedBackendTime != null && parsedSavedTimes.first() != normalizedBackendTime ->
+                                        listOf(normalizedBackendTime) + parsedSavedTimes.drop(1)
+                                    else -> parsedSavedTimes
+                                }
+                                val savedDaysRaw = intakePrefs.getString("days_id_$medId", null)
+                                    ?: intakePrefs.getString("days_${currentPatientId}_$medName", null)
                                 val savedDays = savedDaysRaw
                                     ?.split(",")
                                     ?.mapNotNull { it.trim().toIntOrNull() }
@@ -702,15 +735,16 @@ private fun MedTrackGraph(
                                     ?: (0..6).toSet()
 
                                 PatientScheduleItem(
-                                    id = obj["id"]!!.jsonPrimitive.content,
+                                    id = medId,
                                     medicineName = medName,
-                                    dosage = obj["dosage"]?.jsonPrimitive?.content ?: "",
-                                    dosageForm = "",
+                                    dosage = obj["dosage"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    dosageForm = savedForm,
                                     intakeTiming = savedIntake,
                                     selectedDays = savedDays,
                                     reminderTimes = savedTimes
                                 )
                             }
+                        backendMedicationsLoaded = true
                     } catch (exception: CancellationException) {
                         throw exception
                     } catch (_: Exception) {
@@ -718,10 +752,18 @@ private fun MedTrackGraph(
                     }
                 }
 
-                val patientMedications = remember(localSchedules, backendMedications) {
-                    if (localSchedules.isNotEmpty()) {
+                val patientMedications = remember(
+                    localSchedules,
+                    backendMedications,
+                    backendMedicationsLoaded,
+                    isOnlineCaregiver
+                ) {
+                    if (isOnlineCaregiver && backendMedicationsLoaded) {
+                        backendMedications
+                    } else if (localSchedules.isNotEmpty()) {
                         localSchedules.map { schedule ->
-                            val savedIntake = intakePrefs.getString("intake_${currentPatientId}_${schedule.medicineName}", "").orEmpty()
+                            val savedIntake = intakePrefs.getString("intake_id_${schedule.id}", null)
+                                ?: intakePrefs.getString("intake_${currentPatientId}_${schedule.medicineName}", "").orEmpty()
                             PatientScheduleItem(
                                 id = schedule.id,
                                 medicineName = schedule.medicineName,
@@ -738,30 +780,206 @@ private fun MedTrackGraph(
                     }
                 }
 
-                val loadedPatient = detailState.patient
-                PatientDetailsScreen(
-                    patient = PatientDetailsData(
-                        name = loadedPatient?.name.orEmpty(),
-                        gender = loadedPatient?.gender.orEmpty(),
-                        age = loadedPatient?.age ?: 0,
-                        emergencyContactName = loadedPatient?.emergencyContactName.orEmpty(),
-                        emergencyContactNumber = loadedPatient?.emergencyContact.orEmpty(),
-                        medicalNotes = loadedPatient?.medicalNotes.orEmpty()
-                    ),
-                    schedules = patientMedications,
-                    claimCode = detailState.claimCode,
-                    claimBoundInfo = detailState.claimBoundInfo,
-                    onRetryClaimCode = detailModel::loadClaimCode,
-                    // ambil kode baru
-                    onShareCodeClick = detailModel::loadClaimCode,
-                    onBackClick = { navController.popBackStack() },
-                    onEditProfileClick = {
-                        navController.navigate(NavRoute.EditPatientProfile.createRoute(currentPatientId))
-                    },
-                    onAddScheduleClick = {
-                        navController.navigate(NavRoute.AddSchedule.createRoute(currentPatientId))
+                val activeEditingSchedule = editingSchedule
+                if (activeEditingSchedule != null) {
+                    BackHandler(enabled = !isSavingScheduleEdit) {
+                        editingSchedule = null
                     }
-                )
+
+                    AddScheduleScreen(
+                        initialSchedule = activeEditingSchedule,
+                        isSaving = isSavingScheduleEdit,
+                        onBackClick = {
+                            if (!isSavingScheduleEdit) {
+                                editingSchedule = null
+                            }
+                        },
+                        onSaveSchedule = { updated ->
+                            if (isSavingScheduleEdit) return@AddScheduleScreen
+                            val validTimes = updated.reminderTimes
+                                .map { it.trim() }
+                                .filter { it != "Set time" && it.isNotBlank() }
+                                .map { if (it.length >= 5 && it[2] == ':') it.substring(0, 5) else it }
+                            val firstTime = validTimes.firstOrNull()
+
+                            if (firstTime.isNullOrBlank()) {
+                                Toast.makeText(context, "Please set a reminder time.", Toast.LENGTH_SHORT).show()
+                                return@AddScheduleScreen
+                            }
+
+                            isSavingScheduleEdit = true
+                            detailScope.launch {
+                                try {
+                                    if (isOnlineCaregiver) {
+                                        BackendApi.updateMedication(
+                                            medicationId = updated.id,
+                                            name = updated.medicineName,
+                                            dosage = updated.dosage,
+                                            time = firstTime
+                                        )
+                                        // Sinkronkan juga salinan lokal bila ada
+                                        val matchingLocal = localSchedules.firstOrNull { local ->
+                                            local.id == updated.id || (
+                                                local.medicineName.equals(
+                                                    activeEditingSchedule.medicineName,
+                                                    ignoreCase = true
+                                                ) && local.dose == activeEditingSchedule.dosage
+                                                )
+                                        }
+                                        if (matchingLocal != null) {
+                                            runCatching {
+                                                application.patientScheduleRepository.update(
+                                                    scheduleId = matchingLocal.id,
+                                                    draft = com.example.medtrack.model.PatientScheduleDraft(
+                                                        medicineName = updated.medicineName,
+                                                        dose = updated.dosage,
+                                                        dosageForm = updated.dosageForm.ifBlank { matchingLocal.dosageForm },
+                                                        days = updated.selectedDays.map { it + 1 }.toSet(),
+                                                        frequency = validTimes.size,
+                                                        reminderTimes = validTimes
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        application.patientScheduleRepository.update(
+                                            scheduleId = updated.id,
+                                            draft = com.example.medtrack.model.PatientScheduleDraft(
+                                                medicineName = updated.medicineName,
+                                                dose = updated.dosage,
+                                                dosageForm = updated.dosageForm.ifBlank { "Tablet" },
+                                                days = updated.selectedDays.map { it + 1 }.toSet(),
+                                                frequency = validTimes.size,
+                                                reminderTimes = validTimes
+                                            )
+                                        )
+                                    }
+
+                                    intakePrefs.edit().apply {
+                                        putString("form_id_${updated.id}", updated.dosageForm)
+                                        putString("intake_id_${updated.id}", updated.intakeTiming)
+                                        putString("times_id_${updated.id}", validTimes.joinToString(","))
+                                        if (updated.selectedDays.isNotEmpty()) {
+                                            putString("days_id_${updated.id}", updated.selectedDays.joinToString(","))
+                                        }
+                                        if (currentPatientId.isNotBlank()) {
+                                            putString("form_${currentPatientId}_${updated.medicineName}", updated.dosageForm)
+                                            putString("intake_${currentPatientId}_${updated.medicineName}", updated.intakeTiming)
+                                            putString("times_${currentPatientId}_${updated.medicineName}", validTimes.joinToString(","))
+                                            if (updated.selectedDays.isNotEmpty()) {
+                                                putString("days_${currentPatientId}_${updated.medicineName}", updated.selectedDays.joinToString(","))
+                                            }
+                                        }
+                                    }.apply()
+
+                                    backendMedications = backendMedications.map { existing ->
+                                        if (existing.id == updated.id) {
+                                            updated.copy(reminderTimes = validTimes)
+                                        } else {
+                                            existing
+                                        }
+                                    }
+
+                                    editingSchedule = null
+                                    Toast.makeText(context, "Schedule updated", Toast.LENGTH_SHORT).show()
+                                } catch (exception: CancellationException) {
+                                    throw exception
+                                } catch (exception: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        exception.message ?: "Failed to update schedule.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } finally {
+                                    isSavingScheduleEdit = false
+                                }
+                            }
+                        }
+                    )
+                } else {
+                    val loadedPatient = detailState.patient
+                    PatientDetailsScreen(
+                        patient = PatientDetailsData(
+                            name = loadedPatient?.name.orEmpty(),
+                            gender = loadedPatient?.gender.orEmpty(),
+                            age = loadedPatient?.age ?: 0,
+                            emergencyContactName = loadedPatient?.emergencyContactName.orEmpty(),
+                            emergencyContactNumber = loadedPatient?.emergencyContact.orEmpty(),
+                            medicalNotes = loadedPatient?.medicalNotes.orEmpty()
+                        ),
+                        schedules = patientMedications,
+                        claimCode = detailState.claimCode,
+                        claimBoundInfo = detailState.claimBoundInfo,
+                        onRetryClaimCode = detailModel::loadClaimCode,
+                        // ambil kode baru
+                        onShareCodeClick = detailModel::loadClaimCode,
+                        onBackClick = { navController.popBackStack() },
+                        onEditProfileClick = {
+                            navController.navigate(NavRoute.EditPatientProfile.createRoute(currentPatientId))
+                        },
+                        onAddScheduleClick = {
+                            navController.navigate(NavRoute.AddSchedule.createRoute(currentPatientId))
+                        },
+                        onScheduleClick = { item ->
+                            editingSchedule = item
+                        },
+                        onDeleteSchedules = { ids ->
+                            if (ids.isEmpty()) return@PatientDetailsScreen
+                            val itemsToDelete = patientMedications.filter { it.id in ids }
+                            detailScope.launch {
+                                var deletedCount = 0
+                                var lastError: String? = null
+                                for (id in ids) {
+                                    try {
+                                        val targetItem = itemsToDelete.firstOrNull { it.id == id }
+                                        if (isOnlineCaregiver) {
+                                            BackendApi.deleteMedication(id)
+                                            // Hapus juga salinan lokal bila ada agar tidak muncul ulang
+                                            val matchingLocal = localSchedules.firstOrNull { local ->
+                                                local.id == id || (
+                                                    targetItem != null &&
+                                                        local.medicineName.equals(
+                                                            targetItem.medicineName,
+                                                            ignoreCase = true
+                                                        ) && local.dose == targetItem.dosage
+                                                    )
+                                            }
+                                            if (matchingLocal != null) {
+                                                runCatching {
+                                                    application.patientScheduleRepository.delete(matchingLocal.id)
+                                                }
+                                            }
+                                        } else {
+                                            application.patientScheduleRepository.delete(id)
+                                        }
+                                        intakePrefs.edit()
+                                            .remove("form_id_$id")
+                                            .remove("intake_id_$id")
+                                            .remove("times_id_$id")
+                                            .remove("days_id_$id")
+                                            .apply()
+                                        deletedCount += 1
+                                    } catch (exception: CancellationException) {
+                                        throw exception
+                                    } catch (exception: Exception) {
+                                        lastError = exception.message
+                                    }
+                                }
+                                val message = when {
+                                    deletedCount == ids.size && deletedCount == 1 ->
+                                        "Schedule removed"
+                                    deletedCount == ids.size ->
+                                        "$deletedCount schedules removed"
+                                    deletedCount > 0 ->
+                                        "$deletedCount of ${ids.size} schedules removed"
+                                    else ->
+                                        lastError ?: "Failed to remove schedule."
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
             }
 
             composable(NavRoute.Notifications.route) {
@@ -824,6 +1042,9 @@ private fun MedTrackGraph(
                             context.getSharedPreferences("schedule_intake_timing", android.content.Context.MODE_PRIVATE)
                                 .edit()
                                 .apply {
+                                    if (schedule.dosageForm.isNotBlank()) {
+                                        putString("form_${patientId}_${schedule.medicineName}", schedule.dosageForm)
+                                    }
                                     if (schedule.intakeTiming.isNotBlank()) {
                                         putString("intake_${patientId}_${schedule.medicineName}", schedule.intakeTiming)
                                     }
