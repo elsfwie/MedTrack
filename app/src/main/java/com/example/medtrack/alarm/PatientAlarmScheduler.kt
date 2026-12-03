@@ -41,10 +41,6 @@ class PatientAlarmScheduler(
         id: String,
         time: Long
     ): Boolean {
-        if (!allowed()) {
-            return false
-        }
-
         val pending = PendingIntent.getBroadcast(
             context,
             0,
@@ -53,19 +49,36 @@ class PatientAlarmScheduler(
                     PendingIntent.FLAG_IMMUTABLE
         )
 
+        val at = maxOf(
+            time,
+            System.currentTimeMillis() + 1_000
+        )
+
         return try {
-            manager.setExactAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                maxOf(
-                    time,
-                    System.currentTimeMillis() + 1_000
-                ),
-                pending
-            )
+            if (allowed()) {
+                manager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    at,
+                    pending
+                )
+            } else {
+                // cadangan tanpa izin exact
+                manager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    at,
+                    pending
+                )
+            }
 
             true
         } catch (_: SecurityException) {
-            false
+            // cadangan tanpa izin exact
+            manager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                at,
+                pending
+            )
+            true
         }
     }
 

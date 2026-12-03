@@ -160,8 +160,9 @@ class PatientAlarmCoordinator(
         }
     }
 
+    // cukup izin notifikasi
     private fun alarmsAllowed(): Boolean =
-        scheduler.allowed() && PatientAlarmNotification.allowed(context)
+        PatientAlarmNotification.allowed(context)
 
     private fun saveRegisteredIds(ids: Set<String>) {
         check(prefs.edit().putStringSet("ids", ids).commit()) {
