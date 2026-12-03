@@ -209,7 +209,7 @@ def make_patient_code(patient_id: UUID, me: UUID = Depends(current_user)):
 
     return {"code": code}
 
-# Show the stored claim code for a patient (logged in). Returns the latest code.
+# Show the claim code for a patient (logged in). Returns the latest unused code, makes a new one if it was already used.
 @router.get("/patients/{patient_id}/code")
 def get_patient_code(patient_id: UUID, me: UUID = Depends(current_user)):
     with engine.connect() as conn:
@@ -226,19 +226,36 @@ def get_patient_code(patient_id: UUID, me: UUID = Depends(current_user)):
         if not access:
             raise HTTPException(404, "patient not found")
 
+        # only hand out a code that still works
         row = conn.execute(
             text(
                 "select code from tokens "
                 "where patient_id = :id and code is not null "
+                "and used_at is null and revoked_at is null "
                 "order by created_at desc limit 1"
             ),
             {"id": patient_id},
         ).first()
+        if row:
+            return {"code": row[0]}
 
-    if not row:
-        raise HTTPException(404, "no active code for this patient")
+        # old one got used, make a fresh one (new phone takes over on claim)
+        code = secrets.token_hex(3).upper()
+        conn.execute(
+            text(
+                "insert into tokens (token_hash, patient_id, created_by, code) "
+                "values (:token_hash, :patient_id, :me, :code)"
+            ),
+            {
+                "token_hash": hashlib.sha256(code.encode()).hexdigest(),
+                "patient_id": patient_id,
+                "me": me,
+                "code": code,
+            },
+        )
+        conn.commit()
 
-    return {"code": row[0]}
+    return {"code": code}
 
 # Share an existing patient to another caregiver. With validation.
 @router.post("/patients/{patient_id}/share")

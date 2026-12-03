@@ -623,6 +623,8 @@ private fun MedTrackGraph(
                     schedules = patientMedications,
                     claimCode = detailState.claimCode,
                     onRetryClaimCode = detailModel::loadClaimCode,
+                    // ambil kode baru
+                    onShareCodeClick = detailModel::loadClaimCode,
                     onBackClick = { navController.popBackStack() },
                     onEditProfileClick = {
                         navController.navigate(NavRoute.EditPatientProfile.createRoute(currentPatientId))
