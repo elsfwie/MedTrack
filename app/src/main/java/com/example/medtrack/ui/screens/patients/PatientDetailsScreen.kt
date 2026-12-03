@@ -481,7 +481,11 @@ private fun ScheduleItemCard(
     onClick: () -> Unit
 ) {
     val weekLetters = listOf("M", "T", "W", "T", "F", "S", "S")
-    val formattedTimes = schedule.reminderTimes.joinToString(", ") { it.replace(":", ".") }
+    val formattedTimes = schedule.reminderTimes.joinToString(", ") { raw ->
+        val clean = raw.trim()
+        val hhMm = if (clean.length >= 5 && clean[2] == ':') clean.substring(0, 5) else clean
+        hhMm.replace(":", ".")
+    }
     val subtitle = buildString {
         append(formattedTimes)
         if (schedule.intakeTiming.isNotBlank()) {

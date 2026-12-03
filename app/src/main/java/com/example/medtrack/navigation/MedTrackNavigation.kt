@@ -26,9 +26,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -87,6 +84,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.medtrack.ui.screens.patients.EditPatientProfileViewModel
 import com.example.medtrack.reminder.platform.ReminderOpenRequest
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.coroutines.cancellation.CancellationException
 
 @Composable
 fun MedTrackNavigation(
@@ -532,32 +532,81 @@ private fun MedTrackGraph(
                     detailModel.refresh()
                 }
 
-                // Jadwal obat pasien dari backend; muat ulang saat data berubah.
+                // Jadwal obat pasien dari penyimpanan lokal. Ini sumber kebenaran yang
+                // SELALU ditulis saat caregiver menambah/mengubah jadwal (mode online
+                // maupun dummy), sehingga tampilan detail langsung mengikuti input
+                // caregiver tanpa perlu menunggu refresh dari backend.
+                val localSchedules by remember(currentPatientId) {
+                    application.patientScheduleRepository.observeSchedules(currentPatientId)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+
                 val dataVersion by BackendApi.dataVersion.collectAsStateWithLifecycle()
-                var patientMedications by remember(currentPatientId) {
+                var backendMedications by remember(currentPatientId) {
                     mutableStateOf<List<PatientScheduleItem>>(emptyList())
                 }
+                val intakePrefs = remember(context) {
+                    context.getSharedPreferences("schedule_intake_timing", android.content.Context.MODE_PRIVATE)
+                }
+
                 LaunchedEffect(currentPatientId, dataVersion) {
                     if (currentPatientId.isBlank()) return@LaunchedEffect
+                    if (BackendApi.useDummy || BackendApi.token.isNullOrBlank()) return@LaunchedEffect
                     try {
-                        patientMedications = BackendApi.getMedications(currentPatientId)
+                        backendMedications = BackendApi.getMedications(currentPatientId)
                             .map { item ->
                                 val obj = item.jsonObject
                                 val time = obj["time"]?.jsonPrimitive?.content
+                                val medName = obj["name"]?.jsonPrimitive?.content ?: ""
+                                val savedIntake = intakePrefs.getString("intake_${currentPatientId}_$medName", "").orEmpty()
+                                val savedTimesRaw = intakePrefs.getString("times_${currentPatientId}_$medName", null)
+                                val savedTimes = savedTimesRaw
+                                    ?.split(",")
+                                    ?.map { it.trim() }
+                                    ?.filter { it.isNotEmpty() }
+                                    ?.takeIf { it.isNotEmpty() }
+                                    ?: listOfNotNull(time)
+                                val savedDaysRaw = intakePrefs.getString("days_${currentPatientId}_$medName", null)
+                                val savedDays = savedDaysRaw
+                                    ?.split(",")
+                                    ?.mapNotNull { it.trim().toIntOrNull() }
+                                    ?.toSet()
+                                    ?.takeIf { it.isNotEmpty() }
+                                    ?: (0..6).toSet()
+
                                 PatientScheduleItem(
                                     id = obj["id"]!!.jsonPrimitive.content,
-                                    medicineName = obj["name"]?.jsonPrimitive?.content ?: "",
+                                    medicineName = medName,
                                     dosage = obj["dosage"]?.jsonPrimitive?.content ?: "",
                                     dosageForm = "",
-                                    intakeTiming = time ?: "",
-                                    selectedDays = (0..6).toSet(),
-                                    reminderTimes = listOfNotNull(time)
+                                    intakeTiming = savedIntake,
+                                    selectedDays = savedDays,
+                                    reminderTimes = savedTimes
                                 )
                             }
                     } catch (exception: CancellationException) {
                         throw exception
-                    } catch (exception: Exception) {
-                        // backend mati -> daftar tetap kosong, popup offline lewat layar lain
+                    } catch (_: Exception) {
+                        // backend mati -> gunakan jadwal lokal
+                    }
+                }
+
+                val patientMedications = remember(localSchedules, backendMedications) {
+                    if (localSchedules.isNotEmpty()) {
+                        localSchedules.map { schedule ->
+                            val savedIntake = intakePrefs.getString("intake_${currentPatientId}_${schedule.medicineName}", "").orEmpty()
+                            PatientScheduleItem(
+                                id = schedule.id,
+                                medicineName = schedule.medicineName,
+                                dosage = schedule.dose,
+                                dosageForm = schedule.dosageForm,
+                                intakeTiming = savedIntake,
+                                // model lokal memakai 1..7 (Senin..Minggu), UI memakai 0..6
+                                selectedDays = schedule.days.map { (it - 1).coerceIn(0, 6) }.toSet(),
+                                reminderTimes = schedule.reminderTimes
+                            )
+                        }
+                    } else {
+                        backendMedications
                     }
                 }
 
@@ -623,6 +672,23 @@ private fun MedTrackGraph(
                         val validTimes = schedule.reminderTimes
                             .filter { it != "Set time" && it.isNotBlank() }
                         val firstTime = validTimes.firstOrNull().orEmpty()
+
+                        if (patientId.isNotBlank()) {
+                            context.getSharedPreferences("schedule_intake_timing", android.content.Context.MODE_PRIVATE)
+                                .edit()
+                                .apply {
+                                    if (schedule.intakeTiming.isNotBlank()) {
+                                        putString("intake_${patientId}_${schedule.medicineName}", schedule.intakeTiming)
+                                    }
+                                    if (validTimes.isNotEmpty()) {
+                                        putString("times_${patientId}_${schedule.medicineName}", validTimes.joinToString(","))
+                                    }
+                                    if (schedule.selectedDays.isNotEmpty()) {
+                                        putString("days_${patientId}_${schedule.medicineName}", schedule.selectedDays.joinToString(","))
+                                    }
+                                }
+                                .apply()
+                        }
 
                         scope.launch {
                             // Simpan ke repository jadwal lokal agar alarm & notifikasi langsung terjadwal.
