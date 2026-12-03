@@ -7,11 +7,15 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
@@ -34,12 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.medtrack.R
 import com.example.medtrack.model.sharing.CaregiverSearchResult
-import com.example.medtrack.ui.components.ConnectionAvatar
 import com.example.medtrack.ui.components.Header
 import com.example.medtrack.ui.components.PatientBottomNavigationBar
 import com.example.medtrack.ui.theme.MedTrackTheme
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -252,46 +253,28 @@ fun PatientSharedScreen(
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                val filteredCaregivers = caregivers.filter {
-                    it.name.contains(searchQuery.trim(), ignoreCase = true)
+                val query = searchQuery.trim()
+                val filteredCaregivers = caregivers.filter { caregiver ->
+                    query.isEmpty() ||
+                        caregiver.name.contains(query, ignoreCase = true) ||
+                        caregiver.email.contains(query, ignoreCase = true)
                 }
 
                 if (filteredCaregivers.isNotEmpty()) {
-                    // Daftar caregiver asli dari backend (tanpa tombol disconnect:
-                    // pasien tidak boleh memutus sendiri).
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    // Grid 2 kolom kotak seperti halaman Patients milik caregiver,
+                    // namun non-interaktif (pasien tidak dapat mengklik kartu caregiver).
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        items(filteredCaregivers, key = { it.id }) { caregiver ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ConnectionAvatar(caregiver.name)
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column {
-                                    Text(
-                                        text = caregiver.name,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tertiaryColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = caregiver.email,
-                                        fontSize = 12.sp,
-                                        color = primaryColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                        items(
+                            items = filteredCaregivers,
+                            key = { it.id }
+                        ) { caregiver ->
+                            PatientCaregiverGridCard(caregiver = caregiver)
                         }
                     }
                 } else {
@@ -336,6 +319,68 @@ fun PatientSharedScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PatientCaregiverGridCard(
+    caregiver: CaregiverSearchResult
+) {
+    val tertiaryColor = Color(0xFF0C3740)
+    val primaryColor = Color(0xFF568189)
+    val cardBorder = Color(0xFFBBDCDC)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(155.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = cardBorder
+        ),
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.profile),
+                contentDescription = "Caregiver Profile",
+                modifier = Modifier.size(56.dp)
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = caregiver.name,
+                color = tertiaryColor,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (caregiver.email.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Text(
+                    text = caregiver.email,
+                    color = primaryColor,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
