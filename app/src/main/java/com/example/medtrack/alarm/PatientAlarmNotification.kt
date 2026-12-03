@@ -69,6 +69,35 @@ object PatientAlarmNotification {
                 NotificationManager.IMPORTANCE_NONE
     }
 
+    // notif saat app terbuka
+    fun showInApp(context: Context) {
+        if (!allowed(context)) return
+
+        val open = PendingIntent.getActivity(
+            context,
+            ID + 1,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_patient_alarm)
+            .setContentTitle("Pengingat jadwal obat")
+            .setContentText("Waktunya minum obat.")
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(ID + 1, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
     fun build(context: Context): Notification {
         val open = PendingIntent.getActivity(
             context,

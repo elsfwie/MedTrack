@@ -1,8 +1,12 @@
 package com.example.medtrack.alarm
 
+import android.annotation.SuppressLint
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -75,6 +79,9 @@ class PatientScheduleSyncWorker(
             return Result.success()
         }
 
+        // jadwalkan sinkron berikutnya
+        PatientAlarmWork.syncTicker(applicationContext)
+
         return try {
             app.patientAlarmSchedules.refresh(user)
             Result.success()
@@ -136,6 +143,52 @@ object PatientAlarmWork {
             ExistingPeriodicWorkPolicy.KEEP,
             request
         )
+    }
+
+    // sinkron jadwal sekarang
+    fun syncNow(context: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "patient-alarm-quick-sync",
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<PatientScheduleSyncWorker>()
+                .setConstraints(constraints)
+                .build()
+        )
+    }
+
+    // alarm sinkron tiap menit
+    @SuppressLint("ScheduleExactAlarm")
+    fun syncTicker(context: Context) {
+        val appContext = context.applicationContext
+        val manager = appContext.getSystemService(AlarmManager::class.java)
+        val pending = PendingIntent.getBroadcast(
+            appContext,
+            1,
+            Intent(appContext, PatientSyncReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val at = System.currentTimeMillis() + 60_000L
+
+        try {
+            if (Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()) {
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            } else {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            }
+        } catch (_: SecurityException) {
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        }
+    }
+}
+
+// pemicu sinkron jadwal
+class PatientSyncReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        PatientAlarmWork.syncNow(context)
     }
 }
 

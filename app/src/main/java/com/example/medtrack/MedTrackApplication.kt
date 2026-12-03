@@ -264,6 +264,8 @@ class MedTrackApplication : Application() {
                 }
                 .onEach {
                     patientAlarmCoordinator.reconcile()
+                    // mulai sinkron tiap menit
+                    PatientAlarmWork.syncTicker(this@MedTrackApplication)
                 }
                 .retryWhen { error, _ ->
                     if (error is CancellationException) {

@@ -138,6 +138,11 @@ class PatientAlarmService : Service() {
 
                         val patientId = state.patientId
                         if (state.visible && patientId != null) {
+                            // tetap tampilkan notif
+                            if (claimedIds.value.isNotEmpty()) {
+                                PatientAlarmNotification.showInApp(this@PatientAlarmService)
+                                claimedIds.value = emptySet()
+                            }
                             app.database.integrationDao().markOpened(patientId)
                         }
 
