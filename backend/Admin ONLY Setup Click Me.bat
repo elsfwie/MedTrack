@@ -80,6 +80,12 @@ choice /c YN /m "Start backend server now? "
 
 if errorlevel 2 goto shell
 
+rem ---- kill old servers first so only 1 runs (reload workers dont say uvicorn, catch those too) ----
+echo.
+echo Stopping old backend servers...
+powershell -NoProfile -Command "$all = Get-CimInstance Win32_Process; $srv = @($all | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'uvicorn app.main' }); $ids = @($srv.ProcessId); $live = @($all.ProcessId); $workers = @($all | Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -match 'multiprocessing-fork' -and ($ids -contains $_.ParentProcessId -or $live -notcontains $_.ParentProcessId) }); $kill = $srv + $workers; $kill | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Write-Host ('Stopped ' + $kill.Count + ' old process(es).')"
+timeout /t 1 /nobreak >nul
+
 echo.
 echo Server on http://127.0.0.1:8000   docs at http://127.0.0.1:8000/docs
 echo App default is http://localhost:8000 (phone on USB: press Run, the build links it).
