@@ -58,6 +58,7 @@ fun AccessiblePatient.toPatientListItem() = PatientListItem(
     id = id,
     name = name,
     age = age,
+    gender = gender,
     emergencyContact = emergencyContact,
     sharedBy = sharedBy,
     isOwned = false

@@ -106,6 +106,7 @@ def list_connections(me: UUID = Depends(current_user)):
             "caregiver_id": str(r[3]),
             "name": r[4],
             "email": r[5],
+            "is_incoming": r[2] != me,
         }
         if r[1] == "accepted":
             connected.append(entry)

@@ -13,6 +13,7 @@ import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.LocalDataRepository
 import com.example.medtrack.repository.PatientAuthApi
 import com.example.medtrack.repository.PatientRepository
+import com.example.medtrack.repository.SharingRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -69,6 +70,7 @@ class DashboardViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val repository: LocalDataRepository,
     private val patientRepository: PatientRepository,
+    private val sharingRepository: SharingRepository,
     @ApplicationContext private val context: Context,
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -260,10 +262,22 @@ class DashboardViewModel @Inject constructor(
         patients: List<com.example.medtrack.model.Patient>,
         date: LocalDate
     ): List<CaregiverScheduleItem> {
+        val sharedPatients = runCatching {
+            sharingRepository.getAccessiblePatients()
+                .filter { !it.sharedBy.isNullOrBlank() && it.sharedBy != "null" }
+        }.onFailure { exception ->
+            if (exception is CancellationException) throw exception
+        }.getOrDefault(emptyList())
+
+        val allAccessiblePatients = (
+            patients.map { it.id to it.name } +
+                sharedPatients.map { it.id to it.name }
+            ).distinctBy { it.first }
+
         val backendItems = mutableListOf<CaregiverScheduleItem>()
-        for (patient in patients) {
+        for ((patientId, patientName) in allAccessiblePatients) {
             try {
-                val meds = BackendApi.getMedications(patient.id, date)
+                val meds = BackendApi.getMedications(patientId, date)
                 for (element in meds) {
                     val obj = element.jsonObject
                     val medId = obj["id"]?.jsonPrimitive?.contentOrNull ?: continue
@@ -276,8 +290,8 @@ class DashboardViewModel @Inject constructor(
                     backendItems.add(
                         CaregiverScheduleItem(
                             id = medId,
-                            patientId = patient.id,
-                            patientName = patient.name,
+                            patientId = patientId,
+                            patientName = patientName,
                             medicineName = medName,
                             dose = dosage,
                             time = normalizeTime(time),

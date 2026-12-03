@@ -108,12 +108,20 @@ fun ConnectedCaregiverCard(
     }
 }
 
-// card invitation (accept/decline)
+enum class ConnectionNotificationState {
+    PENDING,
+    ACCEPTED_INCOMING,
+    ACCEPTED_OUTGOING,
+    DECLINED
+}
+
+// card invitation (accept/decline/accepted/declined)
 @Composable
 fun ConnectionRequestCard(
     connection: CaregiverConnection,
     onAcceptClick: () -> Unit,
-    onDeclineClick: () -> Unit
+    onDeclineClick: () -> Unit,
+    notificationState: ConnectionNotificationState = ConnectionNotificationState.PENDING
 ) {
     Column(
         modifier = Modifier
@@ -133,7 +141,12 @@ fun ConnectionRequestCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "wants to connect with you",
+                    text = when (notificationState) {
+                        ConnectionNotificationState.PENDING -> "wants to connect with you"
+                        ConnectionNotificationState.ACCEPTED_INCOMING -> "connected with you"
+                        ConnectionNotificationState.ACCEPTED_OUTGOING -> "accepted your connection request"
+                        ConnectionNotificationState.DECLINED -> "connection request declined"
+                    },
                     fontSize = 12.sp,
                     color = primaryColor
                 )
@@ -142,26 +155,47 @@ fun ConnectionRequestCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Tombol Accept / Decline
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = onAcceptClick,
-                modifier = Modifier.weight(1f).height(38.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Accept", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        if (notificationState != ConnectionNotificationState.PENDING) {
+            val statusLabel = if (notificationState == ConnectionNotificationState.DECLINED) {
+                "Declined"
+            } else {
+                "Accepted"
             }
             Button(
-                onClick = onDeclineClick,
-                modifier = Modifier.weight(1f).height(38.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = searchBackground),
+                onClick = {},
+                enabled = false,
+                modifier = Modifier.fillMaxWidth().height(38.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = searchBackground,
+                    disabledContainerColor = searchBackground,
+                    disabledContentColor = tertiaryColor
+                ),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Decline", color = tertiaryColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(statusLabel, color = tertiaryColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            // Tombol Accept / Decline
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onAcceptClick,
+                    modifier = Modifier.weight(1f).height(38.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Accept", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onDeclineClick,
+                    modifier = Modifier.weight(1f).height(38.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = searchBackground),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Decline", color = tertiaryColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

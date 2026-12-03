@@ -59,6 +59,7 @@ import com.example.medtrack.ui.screens.auth.RegisterViewModel
 import com.example.medtrack.ui.screens.auth.SelectRoleScreen
 import com.example.medtrack.ui.screens.auth.SessionViewModel
 import com.example.medtrack.ui.screens.home.DashboardRoute
+import com.example.medtrack.ui.screens.notifications.ConnectionRequestNotification
 import com.example.medtrack.ui.screens.notifications.NotificationScreen
 import com.example.medtrack.ui.screens.patients.AddPatientScreen
 import com.example.medtrack.ui.screens.patients.AddPatientViewModel
@@ -258,6 +259,82 @@ private fun MedTrackGraph(
         )
     }
 
+    var incomingConnectionCount by remember(user?.id) { mutableStateOf(0) }
+    var unseenAcceptedCount by remember(user?.id) { mutableStateOf(0) }
+    val unseenAcceptedIds = remember(user?.id) { mutableSetOf<String>() }
+    val caregiverDataVersion by BackendApi.dataVersion.collectAsStateWithLifecycle()
+
+    LaunchedEffect(user?.id, user?.role, caregiverDataVersion) {
+        val currentCaregiver = user ?: return@LaunchedEffect
+        if (currentCaregiver.role != UserRole.CAREGIVER) return@LaunchedEffect
+        val notifPrefs = context.getSharedPreferences(
+            "caregiver_popup_notif_seen",
+            android.content.Context.MODE_PRIVATE
+        )
+        val incomingKey = "notified_incoming_${currentCaregiver.id}"
+        val acceptedKey = "notified_accepted_${currentCaregiver.id}"
+        val acceptedBaselineKey = "accepted_baseline_${currentCaregiver.id}"
+
+        while (true) {
+            try {
+                if (!BackendApi.useDummy && !BackendApi.token.isNullOrBlank()) {
+                    val connections = application.sharingRepository.getConnections()
+                    incomingConnectionCount = connections.received.size
+
+                    val notifiedIncoming =
+                        notifPrefs.getStringSet(incomingKey, emptySet())?.toMutableSet()
+                            ?: mutableSetOf()
+                    val newIncoming = connections.received.filter { it.connectionId !in notifiedIncoming }
+                    if (newIncoming.isNotEmpty()) {
+                        newIncoming.forEach { request ->
+                            notifiedIncoming += request.connectionId
+                            ConnectionRequestNotification.show(
+                                context = context,
+                                connectionId = request.connectionId,
+                                caregiverName = request.name
+                            )
+                        }
+                        notifPrefs.edit().putStringSet(incomingKey, notifiedIncoming).apply()
+                    }
+
+                    val outgoingAccepted = connections.connected.filter { !it.isIncoming }
+                    val notifiedAccepted =
+                        notifPrefs.getStringSet(acceptedKey, emptySet())?.toMutableSet()
+                            ?: mutableSetOf()
+                    val hasAcceptedBaseline = notifPrefs.getBoolean(acceptedBaselineKey, false)
+                    if (!hasAcceptedBaseline) {
+                        notifiedAccepted.addAll(outgoingAccepted.map { it.connectionId })
+                        notifPrefs.edit()
+                            .putStringSet(acceptedKey, notifiedAccepted)
+                            .putBoolean(acceptedBaselineKey, true)
+                            .apply()
+                    } else {
+                        val newAccepted =
+                            outgoingAccepted.filter { it.connectionId !in notifiedAccepted }
+                        if (newAccepted.isNotEmpty()) {
+                            newAccepted.forEach { accepted ->
+                                notifiedAccepted += accepted.connectionId
+                                unseenAcceptedIds += accepted.connectionId
+                                ConnectionRequestNotification.showAccepted(
+                                    context = context,
+                                    connectionId = accepted.connectionId,
+                                    caregiverName = accepted.name
+                                )
+                            }
+                            notifPrefs.edit().putStringSet(acceptedKey, notifiedAccepted).apply()
+                            unseenAcceptedCount = unseenAcceptedIds.size
+                        }
+                    }
+                }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: Exception) {
+                // abaikan sementara saat polling
+            }
+            kotlinx.coroutines.delay(5_000L)
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = startRoute
@@ -416,22 +493,26 @@ private fun MedTrackGraph(
             composable(NavRoute.Patient.route) {
                 var showShareModal by remember { mutableStateOf(false) }
                 var selectedPatientIds by remember { mutableStateOf<List<String>>(emptyList()) }
+                val shareScope = rememberCoroutineScope()
                 val patientListModel: PatientListViewModel = hiltViewModel(
                     key = "patient-list-${user.id}"
                 )
 
-                val dummyCaregivers = remember {
-                    listOf(
-                        ConnectedCaregiver("1", "Dalton"),
-                        ConnectedCaregiver("2", "Anya"),
-                        ConnectedCaregiver("3", "Daniel"),
-                        ConnectedCaregiver("4", "Kelly"),
-                        ConnectedCaregiver("5", "James"),
-                        ConnectedCaregiver("6", "Smith"),
-                        ConnectedCaregiver("7", "Callum"),
-                        ConnectedCaregiver("8", "Jayson"),
-                        ConnectedCaregiver("9", "Maddie"),
-                    )
+                var connectedCaregivers by remember(user.id) {
+                    mutableStateOf<List<ConnectedCaregiver>>(emptyList())
+                }
+
+                LaunchedEffect(showShareModal, caregiverDataVersion) {
+                    try {
+                        val connections = application.sharingRepository.getConnections()
+                        connectedCaregivers = connections.connected.map {
+                            ConnectedCaregiver(id = it.caregiverId, name = it.name)
+                        }
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (_: Exception) {
+                        // pakai daftar terakhir
+                    }
                 }
 
                 val patientListState by patientListModel.uiState
@@ -463,21 +544,49 @@ private fun MedTrackGraph(
                         }
                     },
 
+                    hasNotificationBadge = incomingConnectionCount > 0 || unseenAcceptedCount > 0,
                     state = patientListState
                 )
                 if (showShareModal) {
                     SharePatientModal(
-                        caregivers = dummyCaregivers,
+                        caregivers = connectedCaregivers,
                         onDismiss = { showShareModal = false },
                         onSend = { caregiverIds ->
-                            // TODO nanti: kirim ke backend
-                            // POST /sharing/share { patientIds: selectedPatientIds, caregiverIds: caregiverIds }
-                            Toast.makeText(
-                                context,
-                                "Shared to ${caregiverIds.size} caregiver(s)",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            val patientsToShare = selectedPatientIds.toList()
                             showShareModal = false
+                            shareScope.launch {
+                                var sharedCount = 0
+                                var lastError: String? = null
+                                for (patientId in patientsToShare) {
+                                    for (caregiverId in caregiverIds) {
+                                        try {
+                                            application.sharingRepository.sharePatient(
+                                                patientId = patientId,
+                                                caregiverId = caregiverId
+                                            )
+                                            sharedCount += 1
+                                        } catch (exception: CancellationException) {
+                                            throw exception
+                                        } catch (exception: Exception) {
+                                            lastError = exception.message
+                                        }
+                                    }
+                                }
+                                if (sharedCount > 0) {
+                                    BackendApi.dataVersion.value += 1
+                                    Toast.makeText(
+                                        context,
+                                        "Shared to ${caregiverIds.size} caregiver(s)",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        lastError ?: "Unable to share patient.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
                         }
                     )
                 }
@@ -644,7 +753,23 @@ private fun MedTrackGraph(
             }
 
             composable(NavRoute.Notifications.route) {
+                val sharedViewModel: CaregiverSharedViewModel = hiltViewModel()
+                val sharedUiState by sharedViewModel.uiState.collectAsStateWithLifecycle()
+
                 NotificationScreen(
+                    connectionRequests = sharedUiState.connectionRequests,
+                    acceptedIncomingRequests = sharedUiState.acceptedConnectionNotifications,
+                    acceptedOutgoingRequests = sharedUiState.acceptedOutgoingNotifications,
+                    declinedRequests = sharedUiState.declinedRequests,
+                    isLoading = sharedUiState.isLoading,
+                    errorMessage = sharedUiState.errorMessage,
+                    onAcceptConnectionRequest = sharedViewModel::acceptConnectionRequest,
+                    onDeclineConnectionRequest = sharedViewModel::declineConnectionRequest,
+                    onRefresh = sharedViewModel::refresh,
+                    onOpened = {
+                        unseenAcceptedIds.clear()
+                        unseenAcceptedCount = 0
+                    },
                     onBackClick = { navController.popBackStack() }
                 )
             }
@@ -778,6 +903,10 @@ private fun MedTrackGraph(
                     onDisconnect = sharedViewModel::disconnect,
                     onSharePatient = sharedViewModel::sharePatient,
                     onItemSelected = onCaregiverTab,
+                    onPatientClick = { patientId ->
+                        navController.navigate(NavRoute.PatientDetail.createRoute(patientId))
+                    },
+                    hasNotificationBadge = incomingConnectionCount > 0 || unseenAcceptedCount > 0,
                     onNotificationClick = {
                         navController.navigate(NavRoute.Notifications.route) { launchSingleTop = true }
                     }

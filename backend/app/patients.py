@@ -121,7 +121,7 @@ def add_patient(data: PatientIn, me: UUID = Depends(current_user)):
         "emergency_contact": data.emergency_contact,
     }
 
-# Edit patients (logged in). Updates a patient's name, age, and emergen contact. Only original creator can their created patient.
+# Edit patients (logged in). Updates a patient's profile. Owner or shared caregiver with active access.
 @router.put("/patients/{patient_id}")
 def edit_patient(patient_id: UUID, data: PatientIn, me: UUID = Depends(current_user)):
     name = data.name.strip()
@@ -131,11 +131,15 @@ def edit_patient(patient_id: UUID, data: PatientIn, me: UUID = Depends(current_u
     with engine.connect() as conn:
         row = conn.execute(
             text(
-                "update patients set name = :name, age = :age, "
+                "update patients p set name = :name, age = :age, "
                 "emergency_contact = :emergency_contact, gender = :gender, "
                 "medical_notes = :medical_notes, "
                 "emergency_contact_name = :emergency_contact_name, updated_at = now() "
-                "where id = :id and created_by = :me returning id"
+                "where p.id = :id and ("
+                "p.created_by = :me or exists ("
+                "select 1 from shared_patients s "
+                "where s.patient_id = p.id and s.caregiver_id = :me and s.revoked_at is null"
+                ")) returning p.id"
             ),
             {
                 "id": patient_id,

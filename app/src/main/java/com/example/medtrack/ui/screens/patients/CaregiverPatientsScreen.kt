@@ -102,6 +102,7 @@ fun CaregiverPatientsScreen(
     onSharePatients: (Set<String>) -> Unit = {},
     onDeletePatients: (Set<String>) -> Unit = {},
     previewMode: Boolean = false,
+    hasNotificationBadge: Boolean = false,
     state: PatientListUiState = PatientListUiState(loading = false)
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -446,12 +447,22 @@ fun CaregiverPatientsScreen(
                         onClick = onNotificationClick,
                         modifier = Modifier.size(40.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.bell),
-                            contentDescription = "Notifications",
-                            modifier = Modifier.size(26.dp),
-                            contentScale = ContentScale.Fit
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Image(
+                                painter = painterResource(id = R.drawable.bell),
+                                contentDescription = "Notifications",
+                                modifier = Modifier.size(26.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            if (hasNotificationBadge) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .align(Alignment.TopEnd)
+                                        .background(Color(0xFFE53935), CircleShape)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -592,12 +603,12 @@ fun CaregiverPatientsScreen(
                                     isSelectionMode = isSelectionMode,
                                     sharedBy = patient.sharedBy,
                                     onClick = {
-                                        if (patient.isOwned) {
-                                            if (isSelectionMode) {
+                                        if (isSelectionMode) {
+                                            if (patient.isOwned) {
                                                 togglePatientSelection(patient.id)
-                                            } else {
-                                                onPatientClick(patient.id)
                                             }
+                                        } else {
+                                            onPatientClick(patient.id)
                                         }
                                     },
                                     onLongClick = {

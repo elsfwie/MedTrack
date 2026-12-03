@@ -1,6 +1,7 @@
 package com.example.medtrack.ui.screens.shared
 
 import com.example.medtrack.model.sharing.AccessiblePatient
+import com.example.medtrack.model.sharing.CaregiverConnection
 import com.example.medtrack.model.sharing.CaregiverSearchResult
 import com.example.medtrack.model.sharing.ConnectionLists
 
@@ -18,10 +19,15 @@ data class SharingUiState(
     val errorMessage: String? = null,
     val searchResults: List<CaregiverSearchResult> = emptyList(),
     val connections: ConnectionLists = ConnectionLists(),
+    val acceptedIncomingHistory: List<CaregiverConnection> = emptyList(),
+    val acceptedOutgoingHistory: List<CaregiverConnection> = emptyList(),
+    val declinedRequests: List<CaregiverConnection> = emptyList(),
     val patients: List<AccessiblePatient> = emptyList()
 ) {
     val connectedCaregivers get() = connections.connected
     val connectionRequests get() = connections.received // nunggu Accept / Decline
+    val acceptedConnectionNotifications get() = acceptedIncomingHistory
+    val acceptedOutgoingNotifications get() = acceptedOutgoingHistory
     val pendingSentRequests get() = connections.sent // yang kamu kirim, lagi Pending
 
     val isCaregiverTabEmpty: Boolean

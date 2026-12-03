@@ -1,17 +1,26 @@
 package com.example.medtrack.ui.screens.shared
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
@@ -22,23 +31,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.medtrack.R
+import com.example.medtrack.model.sharing.AccessiblePatient
+import com.example.medtrack.model.sharing.CaregiverConnection
 import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.ui.components.CaregiverBottomNavigationBar
+import com.example.medtrack.ui.components.ConnectedCaregiverCard
+import com.example.medtrack.ui.components.ConnectionAvatar
+import com.example.medtrack.ui.components.DisconnectConfirmDialog
 import com.example.medtrack.ui.components.Header
 import com.example.medtrack.ui.components.OfflinePopup
+import com.example.medtrack.ui.components.SuggestedCaregiverCard
+import com.example.medtrack.ui.screens.patients.PatientGridCard
+import com.example.medtrack.ui.screens.patients.toPatientListItem
 import com.example.medtrack.ui.theme.MedTrackTheme
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.ExperimentalMaterial3Api
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,12 +69,33 @@ fun CaregiverSharedScreen(
     onDeclineConnectionRequest: (String) -> Unit,
     onSharePatient: (String, String) -> Unit,
     onItemSelected: (Int) -> Unit,
+    onPatientClick: (String) -> Unit = {},
     onNotificationClick: () -> Unit = {},
     onDisconnect: (String) -> Unit,
+    hasNotificationBadge: Boolean = false,
     previewMode: Boolean = false
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(SharingTab.CAREGIVER) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var pendingDisconnectConnection by remember { mutableStateOf<CaregiverConnection?>(null) }
+    val context = LocalContext.current
+
+    LaunchedEffect(previewMode) {
+        if (!previewMode) {
+            onRefresh()
+        }
+    }
+
+    pendingDisconnectConnection?.let { target ->
+        DisconnectConfirmDialog(
+            caregiverName = target.name,
+            isDisconnecting = uiState.isActionRunning,
+            onCancel = { pendingDisconnectConnection = null },
+            onConfirm = {
+                onDisconnect(target.caregiverId)
+                pendingDisconnectConnection = null
+            }
+        )
+    }
 
     // Popup offline: backend tidak jalan -> coba lagi (reload) atau pakai data dummy.
     val backendOffline by BackendApi.offline.collectAsState()
@@ -81,6 +119,12 @@ fun CaregiverSharedScreen(
     val searchBackground = Color(0xFFE2F5F5)
     val searchBorder = Color(0xFFB9DCDD)
     val focusManager = LocalFocusManager.current
+
+    BackHandler(enabled = isSearchActive) {
+        isSearchActive = false
+        onSearchQueryChanged("")
+        focusManager.clearFocus()
+    }
 
     Scaffold(
         topBar = {
@@ -220,12 +264,22 @@ fun CaregiverSharedScreen(
                         onClick = onNotificationClick,
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.bell),
-                            contentDescription = "Notifications",
-                            modifier = Modifier.size(26.dp),
-                            contentScale = ContentScale.Fit
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Image(
+                                painter = painterResource(id = R.drawable.bell),
+                                contentDescription = "Notifications",
+                                modifier = Modifier.size(26.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            if (uiState.connectionRequests.isNotEmpty() || hasNotificationBadge) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .align(Alignment.TopEnd)
+                                        .background(Color(0xFFE53935), CircleShape)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -249,55 +303,332 @@ fun CaregiverSharedScreen(
                 }
             }
 
+            uiState.errorMessage?.let { message ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = message,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 12.sp
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    AnimatedContent(
-                        targetState = isSearchActive,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "SharingEmptyStateAnimation"
-                    ) { activeSearch ->
-                        val (title, description) = when {
-                            activeSearch && uiState.searchQuery.isNotBlank() ->
-                                "No Results Found" to "No accounts match your search."
-                            activeSearch ->
-                                "Search Accounts" to "Type a name to find connections or caregivers."
-                            selectedTab == SharingTab.CAREGIVER ->
-                                "Empty List" to "You have no connection at this moment."
-                            else ->
-                                "Empty List" to "You have no shared patient at this moment."
-                        }
+                val sharedPatients = uiState.patients.filter {
+                    !it.sharedBy.isNullOrBlank() && it.sharedBy != "null"
+                }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = title,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = tertiaryColor,
-                                textAlign = TextAlign.Center
-                            )
-                            if (description.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = description,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    color = primaryColor,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
+                when {
+                    isSearchActive && uiState.isSearching -> {
+                        CircularProgressIndicator(color = primaryColor)
+                    }
+
+                    isSearchActive && uiState.searchQuery.isNotBlank() && uiState.searchResults.isNotEmpty() -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 12.dp)
+                        ) {
+                            items(
+                                items = uiState.searchResults,
+                                key = { it.id }
+                            ) { result ->
+                                SuggestedCaregiverCard(
+                                    result = result,
+                                    onConnectClick = {
+                                        onSendConnectionRequest(result.id)
+                                        Toast.makeText(
+                                            context,
+                                            "Connection request sent to ${result.name}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 )
+                                HorizontalDivider(color = searchBorder.copy(alpha = 0.5f))
+                            }
+                        }
+                    }
+
+                    !isSearchActive && uiState.selectedTab == SharingTab.CAREGIVER &&
+                        uiState.isLoading && uiState.isCaregiverTabEmpty -> {
+                        CircularProgressIndicator(color = primaryColor)
+                    }
+
+                    !isSearchActive && uiState.selectedTab == SharingTab.CAREGIVER &&
+                        !uiState.isCaregiverTabEmpty -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 12.dp)
+                        ) {
+                            if (uiState.connectionRequests.isNotEmpty() || hasNotificationBadge) {
+                                item(key = "banner_requests") {
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 12.dp)
+                                            .clickable { onNotificationClick() },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = searchBackground,
+                                        border = BorderStroke(1.dp, searchBorder)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.bell),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(
+                                                text = "${uiState.connectionRequests.size} new connection request(s) · Tap to review in Notifications",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = tertiaryColor
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (uiState.connectedCaregivers.isNotEmpty()) {
+                                item(key = "header_connected") {
+                                    SharingSectionHeader(
+                                        title = "Connected Caregivers (${uiState.connectedCaregivers.size})",
+                                        color = tertiaryColor
+                                    )
+                                }
+                                items(
+                                    items = uiState.connectedCaregivers,
+                                    key = { "conn_${it.connectionId}" }
+                                ) { connection ->
+                                    ConnectedCaregiverCard(
+                                        connection = connection,
+                                        onDisconnectClick = {
+                                            pendingDisconnectConnection = connection
+                                        }
+                                    )
+                                    HorizontalDivider(color = searchBorder.copy(alpha = 0.5f))
+                                }
+                            } else if (uiState.pendingSentRequests.isEmpty()) {
+                                item(key = "no_connected_hint") {
+                                    Text(
+                                        text = "No connected caregivers yet.",
+                                        fontSize = 14.sp,
+                                        color = primaryColor,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                }
+                            }
+
+                            if (uiState.pendingSentRequests.isNotEmpty()) {
+                                item(key = "header_sent") {
+                                    SharingSectionHeader(
+                                        title = "Pending Requests (${uiState.pendingSentRequests.size})",
+                                        color = tertiaryColor
+                                    )
+                                }
+                                items(
+                                    items = uiState.pendingSentRequests,
+                                    key = { "sent_${it.connectionId}" }
+                                ) { sent ->
+                                    PendingSentConnectionCard(
+                                        connection = sent,
+                                        primaryColor = primaryColor,
+                                        tertiaryColor = tertiaryColor,
+                                        badgeColor = searchBackground
+                                    )
+                                    HorizontalDivider(color = searchBorder.copy(alpha = 0.5f))
+                                }
+                            }
+                        }
+                    }
+
+                    !isSearchActive && uiState.selectedTab == SharingTab.PATIENT &&
+                        uiState.isLoading && sharedPatients.isEmpty() -> {
+                        CircularProgressIndicator(color = primaryColor)
+                    }
+
+                    !isSearchActive && uiState.selectedTab == SharingTab.PATIENT &&
+                        sharedPatients.isNotEmpty() -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            gridItems(
+                                items = sharedPatients,
+                                key = { "shared_patient_${it.id}" }
+                            ) { patient ->
+                                PatientGridCard(
+                                    patient = patient.toPatientListItem(),
+                                    isSelected = false,
+                                    isSelectionMode = false,
+                                    sharedBy = patient.sharedBy,
+                                    onClick = { onPatientClick(patient.id) },
+                                    onLongClick = {}
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            AnimatedContent(
+                                targetState = isSearchActive,
+                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                label = "SharingEmptyStateAnimation"
+                            ) { activeSearch ->
+                                val (title, description) = when {
+                                    activeSearch && uiState.searchQuery.isNotBlank() ->
+                                        "No Results Found" to "No accounts match your search."
+                                    activeSearch ->
+                                        "Search Accounts" to "Type a name to find connections or caregivers."
+                                    uiState.selectedTab == SharingTab.CAREGIVER ->
+                                        "Empty List" to "You have no connection at this moment."
+                                    else ->
+                                        "Empty List" to "You have no shared patient at this moment."
+                                }
+
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = title,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tertiaryColor,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (description.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = description,
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            color = primaryColor,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SharingSectionHeader(
+    title: String,
+    color: Color
+) {
+    Text(
+        text = title,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun PendingSentConnectionCard(
+    connection: CaregiverConnection,
+    primaryColor: Color,
+    tertiaryColor: Color,
+    badgeColor: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ConnectionAvatar(connection.name)
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = connection.name,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tertiaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = connection.email,
+                fontSize = 12.sp,
+                color = primaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Surface(
+            color = badgeColor,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.25f))
+        ) {
+            Text(
+                text = "Pending",
+                fontSize = 12.sp,
+                color = tertiaryColor,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SharedPatientCard(
+    patient: AccessiblePatient,
+    primaryColor: Color,
+    tertiaryColor: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ConnectionAvatar(patient.name)
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = patient.name,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tertiaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${patient.age} yrs · Shared by ${patient.sharedBy.orEmpty()}",
+                fontSize = 12.sp,
+                color = primaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

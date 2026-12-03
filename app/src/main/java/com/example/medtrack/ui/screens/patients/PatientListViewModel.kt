@@ -103,7 +103,7 @@ class PatientListViewModel @Inject constructor(
                 // Hanya pasien milik caregiver lain; pasien sendiri lewat repository.
                 sharedPatients.value = sharingRepository
                     .getAccessiblePatients()
-                    .filter { it.sharedBy != null }
+                    .filter { !it.sharedBy.isNullOrBlank() && it.sharedBy != "null" }
                     .map { it.toPatientListItem() }
             } catch (exception: CancellationException) {
                 throw exception

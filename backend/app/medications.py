@@ -131,8 +131,8 @@ def add_medication(patient_id: UUID, data: MedicationIn, me: UUID = Depends(curr
         raise HTTPException(400, "time must look like HH:MM")
 
     with engine.connect() as conn:
-        owner = conn.execute(text(OWNER_SQL), {"pid": patient_id, "me": me}).first()
-        if not owner:
+        access = conn.execute(text(ACCESS_SQL), {"pid": patient_id, "me": me}).first()
+        if not access:
             raise HTTPException(404, "patient not found")
 
         row = conn.execute(
@@ -156,14 +156,17 @@ def add_medication(patient_id: UUID, data: MedicationIn, me: UUID = Depends(curr
 @router.delete("/medications/{medication_id}")
 def delete_medication(medication_id: UUID, me: UUID = Depends(current_user)):
     with engine.connect() as conn:
-        owner = conn.execute(
+        access = conn.execute(
             text(
-                "select 1 from medications m join patients p on p.id = m.patient_id "
-                "where m.id = :mid and p.created_by = :me"
+                "select 1 from medications m "
+                "join patients p on p.id = m.patient_id "
+                "left join shared_patients s "
+                "on s.patient_id = p.id and s.caregiver_id = :me and s.revoked_at is null "
+                "where m.id = :mid and (p.created_by = :me or s.caregiver_id = :me)"
             ),
             {"mid": medication_id, "me": me},
         ).first()
-        if not owner:
+        if not access:
             raise HTTPException(404, "medication not found")
 
         # logs point at the med, clear them first

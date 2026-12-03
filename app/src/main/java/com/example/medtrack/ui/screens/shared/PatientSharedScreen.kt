@@ -1,5 +1,6 @@
 package com.example.medtrack.ui.screens.shared
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -57,6 +58,12 @@ fun PatientSharedScreen(
     val searchBackground = Color(0xFFE2F5F5)
     val searchBorder = Color(0xFFB9DCDD)
     val focusManager = LocalFocusManager.current
+
+    BackHandler(enabled = isSearchActive) {
+        isSearchActive = false
+        searchQuery = ""
+        focusManager.clearFocus()
+    }
 
     Scaffold(
         topBar = {

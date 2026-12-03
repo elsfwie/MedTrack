@@ -18,7 +18,8 @@ data class CaregiverConnection(
     val connectionId: String,
     val caregiverId: String,
     val name: String,
-    val email: String
+    val email: String,
+    val isIncoming: Boolean = false
 )
 
 data class ConnectionLists(
@@ -32,5 +33,6 @@ data class AccessiblePatient(
     val name: String,
     val age: Int,
     val emergencyContact: String?,
-    val sharedBy: String?
+    val sharedBy: String?,
+    val gender: String = "Not specified"
 )

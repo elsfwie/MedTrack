@@ -6,7 +6,10 @@ import com.example.medtrack.model.sharing.CaregiverSearchResult
 import com.example.medtrack.model.sharing.ConnectionLists
 import com.example.medtrack.model.sharing.ConnectionStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -14,16 +17,23 @@ import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.URLEncoder
 
-// Sharing lewat backend asli. Backend mati -> fallback ke data dummy
-// dan BackendApi.offline = true supaya layar menampilkan popup offline.
+// Sharing lewat backend asli. Data dummy hanya dipakai jika user memilih Use Dummy.
+// Backend mati -> BackendApi.offline = true supaya layar menampilkan popup offline.
 class BackendSharingRepository(
     private val fallback: FakeSharingRepository = FakeSharingRepository()
 ) : SharingRepository {
 
-    // Backend dulu; kalau mati (atau user pilih Use Dummy) -> data dummy.
-    private suspend fun <T> online(dummy: suspend () -> T, call: suspend () -> T): T {
-        if (BackendApi.useDummy || BackendApi.token == null) {
+    private suspend fun <T> online(
+        dummy: suspend () -> T,
+        emptyOnMissingToken: (() -> T)? = null,
+        call: suspend () -> T
+    ): T {
+        if (BackendApi.useDummy) {
             return dummy()
+        }
+        if (BackendApi.token.isNullOrBlank()) {
+            return emptyOnMissingToken?.invoke()
+                ?: throw IllegalStateException("Please log in as an online caregiver.")
         }
         return try {
             call().also { BackendApi.offline.value = false }
@@ -32,22 +42,31 @@ class BackendSharingRepository(
         } catch (exception: IOException) {
             android.util.Log.e("BackendSharing", "backend offline", exception)
             BackendApi.offline.value = true
-            dummy()
+            throw exception
         }
     }
 
     override suspend fun searchCaregivers(query: String): List<CaregiverSearchResult> =
-        online(dummy = { fallback.searchCaregivers(query) }) {
+        online(
+            dummy = { fallback.searchCaregivers(query) },
+            emptyOnMissingToken = { emptyList() }
+        ) {
             parseCaregivers(BackendApi.get("/caregivers?q=" + URLEncoder.encode(query, "UTF-8")).jsonArray)
         }
 
     override suspend fun getConnections(): ConnectionLists =
-        online(dummy = { fallback.getConnections() }) {
+        online(
+            dummy = { fallback.getConnections() },
+            emptyOnMissingToken = { ConnectionLists() }
+        ) {
             parseConnections(BackendApi.get("/connections").jsonObject)
         }
 
     override suspend fun getAccessiblePatients(): List<AccessiblePatient> =
-        online(dummy = { fallback.getAccessiblePatients() }) {
+        online(
+            dummy = { fallback.getAccessiblePatients() },
+            emptyOnMissingToken = { emptyList() }
+        ) {
             parsePatients(BackendApi.get("/patients").jsonArray)
         }
 
@@ -105,10 +124,10 @@ class BackendSharingRepository(
         return items.map { item ->
             val obj = item.jsonObject
             CaregiverSearchResult(
-                id = obj["id"]!!.jsonPrimitive.content,
-                name = obj["name"]!!.jsonPrimitive.content,
-                email = obj["email"]!!.jsonPrimitive.content,
-                status = when (obj["status"]?.jsonPrimitive?.content) {
+                id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                email = obj["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                status = when (obj["status"]?.jsonPrimitive?.contentOrNull) {
                     "accepted" -> ConnectionStatus.CONNECTED
                     "sent" -> ConnectionStatus.REQUEST_SENT
                     "received" -> ConnectionStatus.REQUEST_RECEIVED
@@ -119,13 +138,16 @@ class BackendSharingRepository(
     }
 
     private fun parseConnections(obj: kotlinx.serialization.json.JsonObject): ConnectionLists {
-        fun list(key: String) = obj[key]?.jsonArray?.map { item ->
+        fun list(key: String) = obj[key]?.jsonArray?.mapNotNull { item ->
             val entry = item.jsonObject
+            val connectionId = entry["connection_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val caregiverId = entry["caregiver_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             CaregiverConnection(
-                connectionId = entry["connection_id"]!!.jsonPrimitive.content,
-                caregiverId = entry["caregiver_id"]!!.jsonPrimitive.content,
-                name = entry["name"]!!.jsonPrimitive.content,
-                email = entry["email"]!!.jsonPrimitive.content
+                connectionId = connectionId,
+                caregiverId = caregiverId,
+                name = entry["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                email = entry["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                isIncoming = entry["is_incoming"]?.jsonPrimitive?.booleanOrNull ?: false
             )
         } ?: emptyList()
 
@@ -137,14 +159,18 @@ class BackendSharingRepository(
     }
 
     private fun parsePatients(items: kotlinx.serialization.json.JsonArray): List<AccessiblePatient> {
-        return items.map { item ->
+        return items.mapNotNull { item ->
             val obj = item.jsonObject
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             AccessiblePatient(
-                id = obj["id"]!!.jsonPrimitive.content,
-                name = obj["name"]!!.jsonPrimitive.content,
-                age = obj["age"]!!.jsonPrimitive.content.toInt(),
-                emergencyContact = obj["emergency_contact"]?.jsonPrimitive?.content,
-                sharedBy = obj["shared_by"]?.jsonPrimitive?.content
+                id = id,
+                name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                age = obj["age"]?.jsonPrimitive?.intOrNull ?: 0,
+                gender = obj["gender"]?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { it.isNotBlank() } ?: "Not specified",
+                emergencyContact = obj["emergency_contact"]?.jsonPrimitive?.contentOrNull,
+                sharedBy = obj["shared_by"]?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { it.isNotBlank() && it != "null" }
             )
         }
     }
