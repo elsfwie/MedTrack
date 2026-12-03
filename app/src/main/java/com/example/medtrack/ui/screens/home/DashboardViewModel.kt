@@ -1,5 +1,6 @@
 package com.example.medtrack.ui.screens.home
 
+import android.widget.Toast
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -12,6 +13,7 @@ import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.LocalDataRepository
 import com.example.medtrack.repository.PatientAuthApi
+import com.example.medtrack.repository.PatientMedicationAccessDenied
 import com.example.medtrack.repository.PatientRepository
 import com.example.medtrack.repository.SharingRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -175,6 +177,15 @@ class DashboardViewModel @Inject constructor(
                         )
                     } catch (exception: CancellationException) {
                         throw exception
+                    } catch (_: PatientMedicationAccessDenied) {
+                        // hp diganti, logout otomatis
+                        Toast.makeText(
+                            context,
+                            "Perangkat tidak dikenali. Minta kode baru dari caregiver.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        authRepository.logout()
+                        return@flow
                     } catch (_: Exception) {
                         emit(
                             DashboardUiState(
