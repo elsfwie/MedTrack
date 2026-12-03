@@ -165,13 +165,24 @@ def disconnect_connection(connection_id: UUID, me: UUID = Depends(current_user))
                 "delete from connections "
                 "where id = :id and (sender_id = :me or receiver_id = :me) "
                 "and status = 'accepted' "
-                "returning id"
+                "returning sender_id, receiver_id"
             ),
             {"id": connection_id, "me": me},
         ).first()
-        conn.commit()
+        if not row:
+            raise HTTPException(404, "connection not found")
 
-    if not row:
-        raise HTTPException(404, "connection not found")
+        # not connected anymore = no more access to each other's patients
+        conn.execute(
+            text(
+                "update shared_patients s set revoked_at = now() "
+                "from patients p "
+                "where p.id = s.patient_id and s.revoked_at is null "
+                "and ((s.caregiver_id = :a and p.created_by = :b) "
+                "or (s.caregiver_id = :b and p.created_by = :a))"
+            ),
+            {"a": row[0], "b": row[1]},
+        )
+        conn.commit()
 
     return {"status": "disconnected"}
