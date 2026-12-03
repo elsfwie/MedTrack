@@ -41,7 +41,7 @@ object OccurrencePlanner {
                     val instant = resolveInstant(date.atTime(time), zone)
                         ?: continue
 
-                    if (!instant.isAfter(now)) continue
+                    if (instant.isBefore(now.minusMillis(LOGIN_GRACE_WINDOW_MILLIS))) continue
 
                     add(
                         PlannedOccurrence(
@@ -81,6 +81,7 @@ object OccurrencePlanner {
     ): String = "$scheduleId|$revision|$SNOOZE_MARKER|$triggerAtMillis"
 
     const val SNOOZE_MARKER = "SNOOZE"
+    const val LOGIN_GRACE_WINDOW_MILLIS = 60_000L
 
     private fun resolveInstant(
         local: LocalDateTime,

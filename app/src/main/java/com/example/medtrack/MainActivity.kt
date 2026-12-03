@@ -46,6 +46,9 @@ class MainActivity : ComponentActivity() {
     private var exactAllowed by
     mutableStateOf(false)
 
+    private var overlayAllowed by
+    mutableStateOf(false)
+
     var pendingReminderOpen by
     mutableStateOf<ReminderOpenRequest?>(null)
         private set
@@ -91,7 +94,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     if (
                         user?.role == UserRole.PATIENT &&
-                        (!notificationAllowed || !exactAllowed)
+                        (!notificationAllowed || !exactAllowed || !overlayAllowed)
                     ) {
                         Column(
                             Modifier.statusBarsPadding()
@@ -146,6 +149,23 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+
+                            if (!overlayAllowed) {
+                                TextButton(
+                                    onClick = {
+                                        openSettings(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:$packageName")
+                                            )
+                                        )
+                                    }
+                                ) {
+                                    Text(
+                                        "Izinkan alarm fullscreen di atas aplikasi"
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -188,6 +208,9 @@ class MainActivity : ComponentActivity() {
 
         exactAllowed =
             app.patientAlarmScheduler.allowed()
+
+        overlayAllowed =
+            Settings.canDrawOverlays(this)
     }
 
     private fun notificationSettings() {

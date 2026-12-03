@@ -1,6 +1,7 @@
 package com.example.medtrack.alarm
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -19,6 +21,9 @@ object PatientAlarmNotification {
     const val CHANNEL =
         "patient_alarm_sound_v1"
 
+    const val CHANNEL_SILENT_FG =
+        "patient_alarm_silent_fg_v1"
+
     const val ID = 7001
 
     fun createChannel(context: Context) {
@@ -27,19 +32,35 @@ object PatientAlarmNotification {
                 NotificationManager::class.java
             )
 
-        val channel = NotificationChannel(
+        val lockScreenChannel = NotificationChannel(
             CHANNEL,
             "Alarm jadwal pasien",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description =
-                "Alarm aktif untuk jadwal pasien."
-
-            // Suara dikelola service agar tidak berbunyi ganda.
+            description = "Alarm fullscreen saat layar terkunci."
             setSound(null, null)
         }
 
-        manager.createNotificationChannel(channel)
+        val silentFgChannel = NotificationChannel(
+            CHANNEL_SILENT_FG,
+            "Layanan alarm aktif",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Menjaga alarm fullscreen tetap aktif tanpa popup banner."
+            setSound(null, null)
+            enableVibration(false)
+        }
+
+        manager.createNotificationChannel(lockScreenChannel)
+        manager.createNotificationChannel(silentFgChannel)
+    }
+
+    fun isScreenLockedOrOff(context: Context): Boolean {
+        val powerManager = context.getSystemService(PowerManager::class.java)
+        val keyguardManager = context.getSystemService(KeyguardManager::class.java)
+        val screenOff = powerManager?.isInteractive == false
+        val locked = keyguardManager?.isKeyguardLocked == true
+        return screenOff || locked
     }
 
     fun allowed(context: Context): Boolean {
@@ -69,7 +90,7 @@ object PatientAlarmNotification {
                 NotificationManager.IMPORTANCE_NONE
     }
 
-    // notif saat app terbuka
+    // notif saat app terbuka (legacy helper)
     fun showInApp(context: Context) {
         if (!allowed(context)) return
 
@@ -83,8 +104,8 @@ object PatientAlarmNotification {
 
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_patient_alarm)
-            .setContentTitle("Pengingat jadwal obat")
-            .setContentText("Waktunya minum obat.")
+            .setContentTitle("Medication Reminder")
+            .setContentText("Time to take your medicine.")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
@@ -102,21 +123,10 @@ object PatientAlarmNotification {
         context: Context,
         medicineLabel: String? = null,
         activeOccurrenceIds: Collection<String> = emptyList(),
-        onlyAlertOnce: Boolean = true
+        onlyAlertOnce: Boolean = true,
+        useFullScreenIntent: Boolean = isScreenLockedOrOff(context)
     ): Notification {
-        val open = PendingIntent.getActivity(
-            context,
-            ID,
-            Intent(
-                context,
-                MainActivity::class.java
-            ).addFlags(
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-            ),
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                    PendingIntent.FLAG_IMMUTABLE
-        )
+        createChannel(context)
 
         val snoozeIntent = Intent(context, PatientAlarmReceiver::class.java)
             .setAction(PatientAlarmScheduler.ACTION_SNOOZE)
@@ -130,37 +140,55 @@ object PatientAlarmNotification {
             ID + 2,
             snoozeIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or
-                    PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_IMMUTABLE
         )
 
         val cleanLabel = medicineLabel?.trim()?.takeIf { it.isNotEmpty() }
-        val shortText = if (cleanLabel != null) {
-            "Segera minum obat untuk $cleanLabel."
-        } else {
-            "Segera minum obat Anda sekarang."
-        }
-        val bigText = if (cleanLabel != null) {
-            "Segera minum obat untuk $cleanLabel.\nTandai centang (✓) atau silang (✕) di MedTrack untuk mematikan alarm."
-        } else {
-            "Segera minum obat Anda sekarang.\nTandai centang (✓) atau silang (✕) di MedTrack untuk mematikan alarm."
-        }
 
-        return NotificationCompat.Builder(
+        val fullScreenIntent = Intent(context, PatientAlarmActivity::class.java)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+            .putExtra(PatientAlarmActivity.EXTRA_MEDICINE_LABEL, cleanLabel.orEmpty())
+            .putStringArrayListExtra(
+                PatientAlarmScheduler.EXTRA_IDS,
+                ArrayList(activeOccurrenceIds)
+            )
+
+        val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
-            CHANNEL
+            ID + 3,
+            fullScreenIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE
         )
+
+        val titleText = cleanLabel ?: "Medication Reminder"
+        val shortText = "Time to take your medicine."
+
+        val channelId = if (useFullScreenIntent) CHANNEL else CHANNEL_SILENT_FG
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_patient_alarm)
-            .setContentTitle("Waktunya Minum Obat")
+            .setContentTitle(titleText)
             .setContentText(shortText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(open)
-            .addAction(0, "Snooze 5 menit", snoozePendingIntent)
+            .setPriority(
+                if (useFullScreenIntent) NotificationCompat.PRIORITY_MAX
+                else NotificationCompat.PRIORITY_LOW
+            )
+            .setContentIntent(fullScreenPendingIntent)
+            .addAction(0, "Snooze 5 mins", snoozePendingIntent)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(onlyAlertOnce)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build()
+
+        if (useFullScreenIntent) {
+            builder.setFullScreenIntent(fullScreenPendingIntent, true)
+        }
+
+        return builder.build()
     }
 }

@@ -1,6 +1,8 @@
 package com.example.medtrack.alarm
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -10,9 +12,11 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import com.example.medtrack.MainActivity
 import com.example.medtrack.MedTrackApplication
 import com.example.medtrack.model.AuthSession
 import com.example.medtrack.model.UserRole
@@ -20,9 +24,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
@@ -41,6 +47,8 @@ class PatientAlarmService : Service() {
     private var player: MediaPlayer? = null
     private var observing = false
     private var lastNotificationSignature: String? = null
+    private var watchdogJob: Job? = null
+    private val overlay by lazy { PatientAlarmOverlay(this) }
 
     private val app: MedTrackApplication
         get() = application as MedTrackApplication
@@ -59,6 +67,10 @@ class PatientAlarmService : Service() {
             return START_NOT_STICKY
         }
 
+        val lockedOrOff = PatientAlarmNotification.isScreenLockedOrOff(this)
+        val hasOverlay = Settings.canDrawOverlays(this)
+        val useFullScreenNotif = lockedOrOff || !hasOverlay
+
         try {
             ServiceCompat.startForeground(
                 this,
@@ -66,7 +78,8 @@ class PatientAlarmService : Service() {
                 PatientAlarmNotification.build(
                     context = this,
                     activeOccurrenceIds = claimedIds.value + id,
-                    onlyAlertOnce = true
+                    onlyAlertOnce = true,
+                    useFullScreenIntent = useFullScreenNotif
                 ),
                 if (Build.VERSION.SDK_INT >= 29) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -85,6 +98,7 @@ class PatientAlarmService : Service() {
                 val claimed = app.patientAlarmCoordinator.claim(id)
 
                 if (claimed) {
+                    openedMedTrackForSignature = null
                     claimedIds.value = claimedIds.value + id
 
                     if (!observing) {
@@ -140,12 +154,15 @@ class PatientAlarmService : Service() {
                     .collect { state ->
                         if (state.shouldRing) {
                             startSound()
-                            updateAlarmNotification(state.scheduleIds, state.activeIds)
+                            presentFullScreenAlarm(state.scheduleIds, state.activeIds)
                             return@collect
                         }
 
+                        stopWatchdog()
+                        overlay.hide()
                         stopSound()
                         lastNotificationSignature = null
+                        openedMedTrackForSignature = null
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
@@ -153,8 +170,11 @@ class PatientAlarmService : Service() {
                 throw exception
             } catch (exception: Exception) {
                 Log.e(TAG, "Alarm observation failed.", exception)
+                stopWatchdog()
+                overlay.hide()
                 stopSound()
                 lastNotificationSignature = null
+                openedMedTrackForSignature = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -162,7 +182,7 @@ class PatientAlarmService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun updateAlarmNotification(
+    private suspend fun presentFullScreenAlarm(
         scheduleIds: List<String>,
         activeIds: List<String>
     ) {
@@ -184,12 +204,18 @@ class PatientAlarmService : Service() {
         val signature = "${label.orEmpty()}|${activeIds.sorted().joinToString(",")}"
         if (signature == lastNotificationSignature) return
         lastNotificationSignature = signature
+        currentSignature = signature
+
+        val lockedOrOff = PatientAlarmNotification.isScreenLockedOrOff(this)
+        val hasOverlay = Settings.canDrawOverlays(this)
+        val useFullScreenNotif = lockedOrOff || !hasOverlay
 
         val notification = PatientAlarmNotification.build(
             context = this,
             medicineLabel = label,
             activeOccurrenceIds = activeIds,
-            onlyAlertOnce = false
+            onlyAlertOnce = true,
+            useFullScreenIntent = useFullScreenNotif
         )
 
         try {
@@ -199,6 +225,119 @@ class PatientAlarmService : Service() {
             )
         } catch (_: SecurityException) {
         }
+
+        // Prioritas utama: tampilkan WindowManager TYPE_APPLICATION_OVERLAY fullscreen
+        // langsung di atas aplikasi apa pun dan Home screen (tidak diblokir Android 14+ BAL
+        // dan tidak bisa ditutup lewat Back/Home/Recents).
+        val overlayShown = overlay.showOrUpdate(
+            medicineTitle = label.orEmpty(),
+            onOpenMedTrack = {
+                openedMedTrackForSignature = signature
+                stopWatchdog()
+                openMedTrackApp()
+                scope.launch {
+                    delay(150L)
+                    overlay.hide()
+                }
+            },
+            onSnooze = {
+                stopWatchdog()
+                scope.launch {
+                    runCatching {
+                        app.patientAlarmCoordinator.snooze(activeIds.toSet())
+                    }
+                    overlay.hide()
+                }
+            }
+        )
+
+        if (!overlayShown) {
+            launchFullScreenActivity(label.orEmpty(), activeIds, signature)
+            startWatchdog(label.orEmpty(), activeIds, signature)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openMedTrackApp() {
+        val intent = Intent(this, MainActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        )
+        try {
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                PatientAlarmNotification.ID + 4,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val options = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+                pendingIntent.send(this, 0, null, null, null, null, options)
+            } else {
+                pendingIntent.send()
+            }
+        } catch (_: Exception) {
+            try {
+                startActivity(intent)
+            } catch (exception: Exception) {
+                Log.w(TAG, "Cannot open MainActivity from alarm overlay.", exception)
+            }
+        }
+    }
+
+    private fun launchFullScreenActivity(
+        label: String,
+        activeIds: List<String>,
+        signature: String
+    ) {
+        try {
+            startActivity(
+                Intent(this, PatientAlarmActivity::class.java)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                            Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                    )
+                    .putExtra(PatientAlarmActivity.EXTRA_MEDICINE_LABEL, label)
+                    .putExtra(PatientAlarmActivity.EXTRA_SIGNATURE, signature)
+                    .putStringArrayListExtra(
+                        PatientAlarmScheduler.EXTRA_IDS,
+                        ArrayList(activeIds)
+                    )
+            )
+        } catch (exception: Exception) {
+            Log.w(TAG, "Cannot launch fullscreen alarm activity directly.", exception)
+        }
+    }
+
+    private fun startWatchdog(
+        label: String,
+        activeIds: List<String>,
+        signature: String
+    ) {
+        watchdogJob?.cancel()
+        watchdogJob = scope.launch {
+            while (true) {
+                delay(400L)
+                if (openedMedTrackForSignature == signature) {
+                    break
+                }
+                if (!PatientAlarmActivity.isForeground) {
+                    launchFullScreenActivity(label, activeIds, signature)
+                }
+            }
+        }
+    }
+
+    private fun stopWatchdog() {
+        watchdogJob?.cancel()
+        watchdogJob = null
     }
 
     private fun startSound() {
@@ -253,6 +392,8 @@ class PatientAlarmService : Service() {
     }
 
     override fun onDestroy() {
+        stopWatchdog()
+        overlay.hide()
         scope.cancel()
         stopSound()
         super.onDestroy()
@@ -265,7 +406,13 @@ class PatientAlarmService : Service() {
         val shouldRing: Boolean = false
     )
 
-    private companion object {
-        const val TAG = "PatientAlarm"
+    companion object {
+        private const val TAG = "PatientAlarm"
+
+        @Volatile
+        var currentSignature: String? = null
+
+        @Volatile
+        var openedMedTrackForSignature: String? = null
     }
 }

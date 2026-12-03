@@ -6,10 +6,12 @@ import com.example.medtrack.model.AuthUser
 import com.example.medtrack.model.MedicationSchedule
 import com.example.medtrack.model.UserProfile
 import com.example.medtrack.model.UserRole
+import com.example.medtrack.repository.local.AlarmOccurrenceEntity
 import com.example.medtrack.repository.local.MedTrackDatabase
 import com.example.medtrack.repository.local.PatientEntity
 import com.example.medtrack.repository.local.PatientScheduleEntity
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -130,12 +132,36 @@ class PatientAlarmScheduleRepository(
                 dao.deleteSchedule(removedId)
             }
 
+            val currentById = dao.observeSchedules(user.id)
+                .first()
+                .associateBy { it.id }
+
             val today = LocalDate.now().toString()
+            val zone = ZoneId.systemDefault()
             val snoozePattern = "%|${OccurrencePlanner.SNOOZE_MARKER}|%"
             val todayPattern = "%|$today|%"
             for (medication in medications) {
                 val normalizedStatus = medication.status.trim().lowercase()
                 if (normalizedStatus in RESOLVED_STATUSES) {
+                    val scheduleRow = currentById[medication.id]
+                    if (scheduleRow != null && medication.time.isNotBlank()) {
+                        val todayId = "${scheduleRow.id}|${scheduleRow.revision}|$today|${medication.time}"
+                        val triggerMillis = OccurrencePlanner.triggerForId(todayId, zone)
+                        if (triggerMillis != null) {
+                            dao.insertOccurrences(
+                                listOf(
+                                    AlarmOccurrenceEntity(
+                                        id = todayId,
+                                        scheduleId = scheduleRow.id,
+                                        patientId = user.id,
+                                        revision = scheduleRow.revision,
+                                        triggerAtMillis = triggerMillis,
+                                        state = "OPENED"
+                                    )
+                                )
+                            )
+                        }
+                    }
                     dao.resolveScheduleForToday(
                         patientId = user.id,
                         scheduleId = medication.id,
