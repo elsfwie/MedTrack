@@ -32,7 +32,8 @@ import com.example.medtrack.ui.theme.MedTrackTertiary
 @Composable
 fun ShareCodeDialog(
     patientCode: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    boundInfo: String? = null
 ) {
     val context = LocalContext.current
 
@@ -114,6 +115,17 @@ fun ShareCodeDialog(
                             colorFilter = ColorFilter.tint(MedTrackTertiary)
                         )
                     }
+                }
+
+                // status hp pasien
+                if (boundInfo != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = boundInfo,
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }

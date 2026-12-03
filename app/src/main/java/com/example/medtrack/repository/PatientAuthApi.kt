@@ -42,6 +42,8 @@ object PatientAuthApi {
                 put("code", code)
                 put("age", age)
                 put("device_id", deviceId)
+                // nama hp untuk caregiver
+                put("device_name", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
             }.toString()
 
             val connection = openConnection("/claim", "POST")

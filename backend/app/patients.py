@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.security import current_user
-from app.db import engine
+from app.db import engine, has_bind_cols
 
 router = APIRouter()
 
@@ -230,6 +230,23 @@ def get_patient_code(patient_id: UUID, me: UUID = Depends(current_user)):
         if not access:
             raise HTTPException(404, "patient not found")
 
+        # which phone has this patient right now, so caregiver knows before handing out a code
+        name_sql = "p.device_name, p.bound_at" if has_bind_cols(conn) else "null, null"
+        bind = conn.execute(
+            text(
+                f"select p.device_id is not null, {name_sql}, "
+                "(select max(used_at) from tokens where patient_id = p.id) "
+                "from patients p where p.id = :id"
+            ),
+            {"id": patient_id},
+        ).first()
+        binding = {
+            "bound": bool(bind[0]),
+            "device_name": bind[1] if bind[0] else None,
+            # older claims have no bound_at, last used code is close enough
+            "bound_at": (bind[2] or bind[3]).isoformat() if bind[0] and (bind[2] or bind[3]) else None,
+        }
+
         # only hand out a code that still works
         row = conn.execute(
             text(
@@ -241,7 +258,7 @@ def get_patient_code(patient_id: UUID, me: UUID = Depends(current_user)):
             {"id": patient_id},
         ).first()
         if row:
-            return {"code": row[0]}
+            return {"code": row[0], **binding}
 
         # old one got used, make a fresh one (new phone takes over on claim)
         code = secrets.token_hex(3).upper()
@@ -259,7 +276,7 @@ def get_patient_code(patient_id: UUID, me: UUID = Depends(current_user)):
         )
         conn.commit()
 
-    return {"code": code}
+    return {"code": code, **binding}
 
 # Share an existing patient to another caregiver. With validation.
 @router.post("/patients/{patient_id}/share")

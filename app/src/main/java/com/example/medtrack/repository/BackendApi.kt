@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -348,6 +349,30 @@ object BackendApi {
 
         response["code"]!!.jsonPrimitive.content
     }
+
+    // kode + status hp terikat
+    suspend fun getCodeWithBinding(patientId: String): Pair<String, String> =
+        withContext(Dispatchers.IO) {
+            val response = get(path = "/patients/$patientId/code").jsonObject
+            val code = response["code"]!!.jsonPrimitive.content
+            val bound = response["bound"]?.jsonPrimitive?.booleanOrNull == true
+            val device = response["device_name"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() } ?: "a phone"
+            val since = response["bound_at"]?.jsonPrimitive?.contentOrNull?.let {
+                runCatching {
+                    java.time.OffsetDateTime.parse(it)
+                        .atZoneSameInstant(java.time.ZoneId.systemDefault())
+                        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm"))
+                }.getOrNull()
+            }
+            val label = if (bound) {
+                "Already used on $device" + (since?.let { " since $it" } ?: "") +
+                    ".\nA new phone using this code will take over."
+            } else {
+                "Not used on any phone yet."
+            }
+            code to label
+        }
 
     // Gagal jaringan -> IOException (pemanggil menandai offline).
     // Backend menolak -> IllegalArgumentException dengan detail dari backend.

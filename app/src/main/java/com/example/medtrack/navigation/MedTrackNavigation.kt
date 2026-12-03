@@ -750,6 +750,7 @@ private fun MedTrackGraph(
                     ),
                     schedules = patientMedications,
                     claimCode = detailState.claimCode,
+                    claimBoundInfo = detailState.claimBoundInfo,
                     onRetryClaimCode = detailModel::loadClaimCode,
                     // ambil kode baru
                     onShareCodeClick = detailModel::loadClaimCode,

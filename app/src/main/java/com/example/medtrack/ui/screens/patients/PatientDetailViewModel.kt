@@ -92,8 +92,8 @@ class PatientDetailViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val code = BackendApi.getCode(patient.backendId!!)
-                _uiState.update { it.copy(claimCode = code) }
+                val (code, boundInfo) = BackendApi.getCodeWithBinding(patient.backendId!!)
+                _uiState.update { it.copy(claimCode = code, claimBoundInfo = boundInfo) }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: IOException) {

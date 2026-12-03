@@ -7,5 +7,7 @@ data class PatientDetailUiState(
     val patient: Patient? = null,
     val errorMessage: String? = null,
     // Kode klaim dari backend (null kalau pasien belum punya kode di backend).
-    val claimCode: String? = null
+    val claimCode: String? = null,
+    // info hp terikat
+    val claimBoundInfo: String? = null
 )

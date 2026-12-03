@@ -93,6 +93,7 @@ fun PatientDetailsScreen(
     onScheduleClick: (PatientScheduleItem) -> Unit = {},
     // kode klaim asli dari backend; null kalau pasien belum punya kode
     claimCode: String? = null,
+    claimBoundInfo: String? = null,
     onRetryClaimCode: () -> Unit = {}
 ) {
     var showShareDialog by rememberSaveable { mutableStateOf(false) }
@@ -351,7 +352,8 @@ fun PatientDetailsScreen(
     if (showShareDialog) {
         ShareCodeDialog(
             patientCode = claimCode ?: "-", // kode asli dari backend; "-" kalau pasien belum punya kode
-            onDismiss = { showShareDialog = false }
+            onDismiss = { showShareDialog = false },
+            boundInfo = claimBoundInfo
         )
     }
 

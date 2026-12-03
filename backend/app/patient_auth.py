@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.security import current_patient
-from app.db import engine
+from app.db import engine, has_bind_cols
 
 router = APIRouter()
 
@@ -17,6 +17,7 @@ class ClaimIn(BaseModel):
     code: str
     device_id: str
     age: int
+    device_name: str | None = None
 
 
 @router.post("/claim")
@@ -63,14 +64,19 @@ def claim_patient(data: ClaimIn):
         if not used:
             raise HTTPException(400, "invalid or already used code")
 
-        # claim done, this device now owns the patient
+        # claim done, this device now owns the patient (+ which phone and when, if db has the columns)
+        bind_sql = ", device_name = :device_name, bound_at = now()" if has_bind_cols(conn) else ""
         patient = conn.execute(
             text(
-                "update patients set device_id = :device_id, updated_at = now() "
+                f"update patients set device_id = :device_id, updated_at = now(){bind_sql} "
                 "where id = :patient_id "
                 "returning id, name, age, emergency_contact"
             ),
-            {"device_id": device_id, "patient_id": patient_id},
+            {
+                "device_id": device_id,
+                "patient_id": patient_id,
+                "device_name": (data.device_name or "").strip()[:80] or None,
+            },
         ).first()
         conn.commit()
 
