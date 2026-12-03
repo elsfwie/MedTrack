@@ -36,6 +36,10 @@ class RefreshIn(BaseModel):
     refresh_token: str
 
 
+class GoogleLoginIn(BaseModel):
+    id_token: str
+
+
 @router.post("/register", status_code=201)
 def register(data: RegisterIn):
     name = data.name.strip()
@@ -110,6 +114,44 @@ def login(data: LoginIn):
         raise HTTPException(401, "wrong email or password")
 
     body = r.json()
+    return {
+        "access_token": body["access_token"],
+        "refresh_token": body["refresh_token"],
+        "token_type": "bearer",
+    }
+
+
+# google button: app sends google's id token, supabase checks it and gives our usual tokens
+@router.post("/login/google")
+def login_google(data: GoogleLoginIn):
+    r = requests.post(
+        f"{SUPABASE_URL}/auth/v1/token?grant_type=id_token",
+        headers=HEADERS,
+        json={"provider": "google", "id_token": data.id_token},
+        timeout=15,
+    )
+    if r.status_code >= 400:
+        print(f"GOOGLE LOGIN FAILED: {r.status_code} {r.text[:200]}")
+        raise HTTPException(401, "google sign in failed")
+
+    body = r.json()
+    user = body.get("user") or {}
+    email = (user.get("email") or "").strip().lower()
+    meta = user.get("user_metadata") or {}
+    name = (meta.get("full_name") or meta.get("name") or email.split("@")[0]).strip()
+
+    # first google login = no profile row yet, make one (same email account already has it)
+    with engine.connect() as conn:
+        conn.execute(
+            text(
+                "insert into caregivers (id, name, email) "
+                "select :id, :name, :email "
+                "where not exists (select 1 from caregivers where id = :id or email = :email)"
+            ),
+            {"id": user["id"], "name": name, "email": email},
+        )
+        conn.commit()
+
     return {
         "access_token": body["access_token"],
         "refresh_token": body["refresh_token"],

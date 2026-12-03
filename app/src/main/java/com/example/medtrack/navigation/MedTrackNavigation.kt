@@ -388,12 +388,22 @@ private fun MedTrackGraph(
                         ) {
                             launchSingleTop = true
                         }
-                    }
+                    },
+                    // login google
+                    onGoogleClick = { model.loginWithGoogle(context) }
                 )
             }
 
             composable(NavRoute.CaregiverRegister.route) {
                 val model: RegisterViewModel = hiltViewModel()
+                // daftar lewat google
+                val googleModel: LoginViewModel = hiltViewModel()
+                val googleState by googleModel.uiState.collectAsStateWithLifecycle()
+                LaunchedEffect(googleState.loginError) {
+                    googleState.loginError?.let {
+                        Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+                    }
+                }
 
                 val state by model.uiState.collectAsStateWithLifecycle()
 
@@ -409,7 +419,8 @@ private fun MedTrackGraph(
                     },
                     onLoginClick = {
                         navController.popBackStack()
-                    }
+                    },
+                    onGoogleClick = { googleModel.loginWithGoogle(context) }
                 )
             }
 

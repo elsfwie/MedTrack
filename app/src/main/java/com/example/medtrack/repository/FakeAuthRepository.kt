@@ -147,6 +147,20 @@ class FakeAuthRepository(
         return Result.success(account.user)
     }
 
+    // login google, backend saja
+    override suspend fun loginCaregiverGoogle(idToken: String): Result<AuthUser> =
+        try {
+            val backendUser = BackendApi.loginGoogle(idToken)
+            persistSignIn(backendUser)
+            Result.success(backendUser)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: java.io.IOException) {
+            Result.failure(exception)
+        } catch (exception: IllegalArgumentException) {
+            Result.failure(exception)
+        }
+
     override suspend fun registerCaregiver(
         name : String,
         email: String,

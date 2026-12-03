@@ -17,6 +17,9 @@ interface AuthRepository {
         password: String
     ): Result<AuthUser>
 
+    // login google
+    suspend fun loginCaregiverGoogle(idToken: String): Result<AuthUser>
+
     suspend fun registerCaregiver(
         name: String,
         email: String,

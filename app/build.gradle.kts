@@ -24,6 +24,15 @@ val backendBaseUrl: String = run {
     props.getProperty("backendBaseUrl") ?: "http://localhost:8000"
 }
 
+// Google sign in: Web client ID from Google Cloud, set in local.properties:
+//   googleWebClientId=1234-abc.apps.googleusercontent.com
+val googleWebClientId: String = run {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { props.load(it) }
+    props.getProperty("googleWebClientId") ?: ""
+}
+
 android {
     namespace = "com.example.medtrack"
     compileSdk {
@@ -38,6 +47,7 @@ android {
         versionName = "1.0"
 
         buildConfigField("String", "BACKEND_BASE_URL", "\"$backendBaseUrl\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -88,6 +98,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // google sign in
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     testImplementation(libs.junit)
 

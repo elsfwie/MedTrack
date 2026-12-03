@@ -67,7 +67,8 @@ fun CaregiverLoginScreen(
     onPasswordChanged: (String) -> Unit,
     onLoginClick: () -> Unit,
     onBackClick: () -> Unit,
-    onSignUpClick: () -> Unit = {}
+    onSignUpClick: () -> Unit = {},
+    onGoogleClick: () -> Unit = {}
 ) {
     var passwordVisible by remember {
         mutableStateOf(false)
@@ -420,8 +421,8 @@ fun CaregiverLoginScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
                 .clickable {
-
-                    // Google Sign In belum dihubungkan
+                    // login google
+                    onGoogleClick()
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center

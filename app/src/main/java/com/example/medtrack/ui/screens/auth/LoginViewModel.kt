@@ -3,6 +3,7 @@ package com.example.medtrack.ui.screens.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.medtrack.repository.AuthRepository
+import com.example.medtrack.repository.GoogleSignIn
 import com.example.medtrack.validation.AuthValidator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -126,6 +127,35 @@ class LoginViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(isLoading = false)
                 }
+            }
+        }
+    }
+
+    // login lewat google
+    fun loginWithGoogle(activityContext: android.content.Context) {
+        if (_uiState.value.isLoading || _uiState.value.isLoggedIn) return
+
+        _uiState.update { it.copy(isLoading = true, loginError = null) }
+
+        viewModelScope.launch {
+            try {
+                val idToken = GoogleSignIn.getIdToken(activityContext) ?: return@launch
+                val result = authRepository.loginCaregiverGoogle(idToken)
+                if (result.isSuccess) {
+                    _uiState.update { it.copy(isLoggedIn = true, loginError = null) }
+                } else {
+                    _uiState.update {
+                        it.copy(loginError = "Google sign in failed, please try again.")
+                    }
+                }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                _uiState.update {
+                    it.copy(loginError = "Google sign in failed, please try again.")
+                }
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
             }
         }
     }

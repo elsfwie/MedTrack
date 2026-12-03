@@ -120,6 +120,25 @@ object BackendApi {
         )
     }
 
+    // login lewat google
+    suspend fun loginGoogle(idToken: String): AuthUser = withContext(Dispatchers.IO) {
+        val loginResponse = post(
+            path = "/login/google",
+            body = buildJsonObject { put("id_token", idToken) }
+        ).jsonObject
+
+        token = loginResponse["access_token"]?.jsonPrimitive?.content
+
+        val me = get(path = "/me").jsonObject
+
+        AuthUser(
+            id = me["id"]!!.jsonPrimitive.content,
+            role = UserRole.CAREGIVER,
+            email = me["email"]?.jsonPrimitive?.content.orEmpty(),
+            name = me["name"]?.jsonPrimitive?.content.orEmpty()
+        )
+    }
+
     // Profil caregiver dari backend: Pair(name, email).
     suspend fun getMyProfile(): Pair<String, String> = withContext(Dispatchers.IO) {
         val me = get(path = "/me").jsonObject
