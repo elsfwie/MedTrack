@@ -153,6 +153,43 @@ def add_medication(patient_id: UUID, data: MedicationIn, me: UUID = Depends(curr
     return {"id": str(row[0]), "name": name, "dosage": data.dosage, "time": data.time}
 
 
+# same rule but starting from the med, not the patient
+MED_ACCESS_SQL = (
+    "select 1 from medications m "
+    "join patients p on p.id = m.patient_id "
+    "left join shared_patients s "
+    "on s.patient_id = p.id and s.caregiver_id = :me and s.revoked_at is null "
+    "where m.id = :mid and (p.created_by = :me or s.caregiver_id = :me)"
+)
+
+
+@router.put("/medications/{medication_id}")
+def update_medication(medication_id: UUID, data: MedicationIn, me: UUID = Depends(current_user)):
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(400, "name is required")
+
+    if data.time and not re.match(r"^\d{1,2}:\d{2}$", data.time):
+        raise HTTPException(400, "time must look like HH:MM")
+
+    with engine.connect() as conn:
+        access = conn.execute(text(MED_ACCESS_SQL), {"mid": medication_id, "me": me}).first()
+        if not access:
+            raise HTTPException(404, "medication not found")
+
+        # logs stay, only the schedule itself changes
+        conn.execute(
+            text(
+                "update medications set name = :name, dosage = :dosage, time = :time "
+                "where id = :mid"
+            ),
+            {"mid": medication_id, "name": name, "dosage": data.dosage, "time": data.time},
+        )
+        conn.commit()
+
+    return {"id": str(medication_id), "name": name, "dosage": data.dosage, "time": data.time}
+
+
 @router.delete("/medications/{medication_id}")
 def delete_medication(medication_id: UUID, me: UUID = Depends(current_user)):
     with engine.connect() as conn:

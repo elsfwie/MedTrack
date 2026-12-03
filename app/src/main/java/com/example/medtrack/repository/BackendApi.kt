@@ -223,6 +223,37 @@ object BackendApi {
         dataVersion.value += 1
     }
 
+    // Jadwal obat: ubah.
+    suspend fun updateMedication(
+        medicationId: String,
+        name: String,
+        dosage: String?,
+        time: String?
+    ) = withContext(Dispatchers.IO) {
+        request(
+            method = "PUT",
+            path = "/medications/$medicationId",
+            body = buildJsonObject {
+                put("name", name)
+                dosage?.let { put("dosage", it) }
+                time?.let { put("time", it) }
+            }.toString(),
+            authorized = true
+        )
+        dataVersion.value += 1
+    }
+
+    // Jadwal obat: hapus.
+    suspend fun deleteMedication(medicationId: String) = withContext(Dispatchers.IO) {
+        request(
+            method = "DELETE",
+            path = "/medications/$medicationId",
+            body = null,
+            authorized = true
+        )
+        dataVersion.value += 1
+    }
+
     // Jadwal obat pasien (caregiver): daftar.
     suspend fun getMedications(
         patientId: String,
