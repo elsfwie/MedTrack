@@ -3,118 +3,99 @@ package com.example.medtrack
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
-import com.example.medtrack.repository.BackendApi
-import com.example.medtrack.repository.BackendPatientRepository
-import com.example.medtrack.repository.BackendSharingRepository
-import android.provider.Settings
 import android.util.Log
 import com.example.medtrack.alarm.PatientAlarmCoordinator
 import com.example.medtrack.alarm.PatientAlarmNotification
 import com.example.medtrack.alarm.PatientAlarmScheduler
 import com.example.medtrack.alarm.PatientAlarmWork
+import com.example.medtrack.di.ApplicationCoroutineScope
+import com.example.medtrack.di.PatientDeviceIdentifier
 import com.example.medtrack.model.AuthSession
 import com.example.medtrack.model.UserProfile
-import com.example.medtrack.model.UserRole
 import com.example.medtrack.reminder.platform.AndroidReminderScheduler
-import com.example.medtrack.reminder.platform.FileReminderStateStore
 import com.example.medtrack.reminder.platform.ReminderEngine
 import com.example.medtrack.reminder.platform.ReminderNotifications
 import com.example.medtrack.reminder.platform.ReminderWork
 import com.example.medtrack.repository.AuthRepository
+import com.example.medtrack.repository.BackendApi
 import com.example.medtrack.repository.DummyDataInitializer
 import com.example.medtrack.repository.LocalDataRepository
-import com.example.medtrack.repository.LocalPatientRepository
-import com.example.medtrack.repository.LocalPatientScheduleRepository
-import com.example.medtrack.repository.LocalReminderRepository
+import com.example.medtrack.repository.PatientAlarmScheduleRepository
 import com.example.medtrack.repository.PatientRepository
 import com.example.medtrack.repository.PatientScheduleRepository
 import com.example.medtrack.repository.ReminderRepository
 import com.example.medtrack.repository.SharingRepository
 import com.example.medtrack.repository.local.MedTrackDatabase
+import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
-import com.example.medtrack.repository.PatientAlarmScheduleRepository
-import com.example.medtrack.repository.PatientAuthApi
-import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 @HiltAndroidApp
 class MedTrackApplication : Application() {
 
-    private val applicationScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Inject
+    @ApplicationCoroutineScope
+    lateinit var applicationScope: CoroutineScope
 
-    // satu instance dari Hilt
     @Inject
     lateinit var authRepository: AuthRepository
 
     @Inject
     lateinit var database: MedTrackDatabase
 
-    val localDataRepository: LocalDataRepository by lazy {
-        LocalDataRepository(database)
-    }
+    @Inject
+    lateinit var localDataRepository: LocalDataRepository
 
-    val patientRepository: PatientRepository by lazy {
-        // Backend asli dulu (Supabase); backend mati -> fallback ke data lokal.
-        val local = LocalPatientRepository(
-            database = database,
-            currentUser = authRepository.currentUser
-        )
-        BackendPatientRepository(fallback = local)
-    }
+    @Inject
+    lateinit var patientRepository: PatientRepository
 
-    val sharingRepository: SharingRepository by lazy {
-        // Backend asli dulu; backend mati -> fallback ke data dummy (popup offline).
-        BackendSharingRepository()
-    }
+    @Inject
+    lateinit var sharingRepository: SharingRepository
 
-    val patientDeviceId: String by lazy {
-        // ANDROID_ID bisa berubah (wipe/update); identitas perangkat pasien
-        // pakai UUID yang disimpan sekali dan dipakai terus.
-        val prefs = getSharedPreferences("patient_device", MODE_PRIVATE)
-        prefs.getString("device_id", null)
-            ?: java.util.UUID.randomUUID().toString().also { id ->
-                prefs.edit().putString("device_id", id).apply()
-            }
-    }
+    @Inject
+    @PatientDeviceIdentifier
+    lateinit var patientDeviceId: String
 
-    val patientAlarmSchedules: PatientAlarmScheduleRepository by lazy {
-        PatientAlarmScheduleRepository(
-            db = database,
-            users = authRepository.currentUser,
-            fetch = { patientId ->
-                PatientAuthApi.getMyMedications(
-                    patientId = patientId,
-                    deviceId = patientDeviceId
-                )
-            }
-        )
-    }
+    @Inject
+    lateinit var patientAlarmSchedules: PatientAlarmScheduleRepository
 
+    @Inject
+    lateinit var reminderRepository: ReminderRepository
 
+    @Inject
+    lateinit var reminderScheduler: AndroidReminderScheduler
 
-    // Jembatan: jadwal obat dari backend ditulis ke penyimpanan lokal Hana,
-    // supaya alarm engine (LocalPatientScheduleRepository/Worker) melihatnya.
-    // Hanya upsert; jadwal yang dihapus di backend tetap berbunyi sampai dihapus manual.
+    @Inject
+    lateinit var reminderNotifications: ReminderNotifications
+
+    @Inject
+    lateinit var reminderEngine: ReminderEngine
+
+    @Inject
+    lateinit var patientScheduleRepository: PatientScheduleRepository
+
+    @Inject
+    lateinit var patientAlarmScheduler: PatientAlarmScheduler
+
+    @Inject
+    lateinit var patientAlarmCoordinator: PatientAlarmCoordinator
+
+    private val visible = MutableStateFlow(false)
+
+    val appVisible = visible.asStateFlow()
 
     override fun onCreate() {
         super.onCreate()
-
-        // Pastikan identitas perangkat pasien sudah ada sejak start.
-        patientDeviceId
 
         // Indikator online/offline di header butuh status backend real-time.
         BackendApi.startHeartbeat(applicationScope)
@@ -262,35 +243,6 @@ class MedTrackApplication : Application() {
         }
     }
 
-    val reminderRepository: ReminderRepository by lazy {
-        LocalReminderRepository(
-            database = database,
-            currentUser = authRepository.currentUser
-        )
-    }
-
-    val reminderScheduler: AndroidReminderScheduler by lazy {
-        AndroidReminderScheduler(this)
-    }
-
-    val reminderNotifications: ReminderNotifications by lazy {
-        ReminderNotifications(this)
-    }
-
-    private val reminderStateStore by lazy {
-        FileReminderStateStore(this)
-    }
-
-    val reminderEngine: ReminderEngine by lazy {
-        ReminderEngine(
-            sessions = authRepository.sessionState,
-            repository = reminderRepository,
-            alarms = reminderScheduler,
-            notifications = reminderNotifications,
-            store = reminderStateStore
-        )
-    }
-
     private fun startReminderPlatform() {
         reminderNotifications.createChannel()
         ReminderWork.ensurePeriodic(this)
@@ -323,31 +275,5 @@ class MedTrackApplication : Application() {
                 }
                 .collect()
         }
-    }
-
-    val patientScheduleRepository: PatientScheduleRepository by lazy {
-        LocalPatientScheduleRepository(
-            database,
-            authRepository.currentUser
-        )
-    }
-
-    private val visible =
-        MutableStateFlow(false)
-
-    val appVisible =
-        visible.asStateFlow()
-
-    val patientAlarmScheduler by lazy {
-        PatientAlarmScheduler(this)
-    }
-
-    val patientAlarmCoordinator by lazy {
-        PatientAlarmCoordinator(
-            context = this,
-            db = database,
-            auth = authRepository,
-            scheduler = patientAlarmScheduler
-        )
     }
 }

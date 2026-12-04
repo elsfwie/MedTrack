@@ -5,10 +5,15 @@ import com.example.medtrack.repository.AuthRepository
 import com.example.medtrack.repository.BackendPatientRepository
 import com.example.medtrack.repository.BackendSharingRepository
 import com.example.medtrack.repository.FakeAuthRepository
-import com.example.medtrack.repository.FakeSharingRepository
 import com.example.medtrack.repository.LocalDataRepository
 import com.example.medtrack.repository.LocalPatientRepository
+import com.example.medtrack.repository.LocalPatientScheduleRepository
+import com.example.medtrack.repository.LocalReminderRepository
+import com.example.medtrack.repository.PatientAlarmScheduleRepository
+import com.example.medtrack.repository.PatientAuthApi
 import com.example.medtrack.repository.PatientRepository
+import com.example.medtrack.repository.PatientScheduleRepository
+import com.example.medtrack.repository.ReminderRepository
 import com.example.medtrack.repository.SessionStore
 import com.example.medtrack.repository.SharingRepository
 import com.example.medtrack.repository.local.MedTrackDatabase
@@ -73,10 +78,30 @@ object RepositoryModule {
     @Provides
     @Singleton
     fun provideSharingRepository(): SharingRepository {
-        return BackendSharingRepository(
-            fallback = FakeSharingRepository()
-        )
+        return BackendSharingRepository()
     }
+
+    @Provides
+    @Singleton
+    fun providePatientScheduleRepository(
+        database: MedTrackDatabase,
+        authRepository: AuthRepository
+    ): PatientScheduleRepository =
+        LocalPatientScheduleRepository(
+            db = database,
+            users = authRepository.currentUser
+        )
+
+    @Provides
+    @Singleton
+    fun provideReminderRepository(
+        database: MedTrackDatabase,
+        authRepository: AuthRepository
+    ): ReminderRepository =
+        LocalReminderRepository(
+            database = database,
+            currentUser = authRepository.currentUser
+        )
 
     @Provides
     @Singleton
@@ -92,4 +117,22 @@ object RepositoryModule {
                 preferences.edit().putString("device_id", id).apply()
             }
     }
+
+    @Provides
+    @Singleton
+    fun providePatientAlarmScheduleRepository(
+        database: MedTrackDatabase,
+        authRepository: AuthRepository,
+        @PatientDeviceIdentifier deviceId: String
+    ): PatientAlarmScheduleRepository =
+        PatientAlarmScheduleRepository(
+            db = database,
+            users = authRepository.currentUser,
+            fetch = { patientId ->
+                PatientAuthApi.getMyMedications(
+                    patientId = patientId,
+                    deviceId = deviceId
+                )
+            }
+        )
 }
