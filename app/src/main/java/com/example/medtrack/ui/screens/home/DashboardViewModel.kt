@@ -366,6 +366,8 @@ class DashboardViewModel @Inject constructor(
         if (targetStatus == MedicationIntakeStatus.PENDING || effectiveStatus == targetStatus) {
             return effectiveStatus
         }
+        // Status sudah ditentukan (taken / skipped) dan tidak boleh diubah lagi.
+        if (effectiveStatus != MedicationIntakeStatus.PENDING) return effectiveStatus
 
         val userId = user.id
         val key = statusKey(userId, date, item.id)
@@ -419,6 +421,8 @@ class DashboardViewModel @Inject constructor(
         val effectiveStatus =
             optimisticStatuses.value[optKey] ?: statusFromString(medication.status)
         if (effectiveStatus == targetStatus) return
+        // Status sudah ditentukan (taken / skipped) dan tidak boleh diubah lagi.
+        if (effectiveStatus != MedicationIntakeStatus.PENDING) return
 
         val token = ++nextWriteToken
         pendingWriteTokens[optKey] = token

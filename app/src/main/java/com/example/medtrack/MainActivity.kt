@@ -12,17 +12,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.medtrack.alarm.AlarmPermissionModal
 import com.example.medtrack.alarm.PatientAlarmNotification
 import com.example.medtrack.alarm.PatientAlarmWork
 import com.example.medtrack.model.AuthSession
@@ -89,97 +86,56 @@ class MainActivity : ComponentActivity() {
                 (session as? AuthSession.SignedIn)?.user
 
             MedTrackTheme {
-                Column(
+                Box(
                     Modifier.fillMaxSize()
                 ) {
+                    MedTrackNavigation(
+                        pendingReminderOpen = pendingReminderOpen,
+                        onConsumeReminderOpen = ::consumeReminderOpenRequest
+                    )
+
+                    // Indikator backend, melayang di kanan atas di semua layar.
+                    StatusDot(
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+
+                    // Pasien tidak bisa memakai dashboard sebelum alarm aktif:
+                    // modal ini tidak bisa ditutup sampai izin diberikan.
                     if (
                         user?.role == UserRole.PATIENT &&
                         (!notificationAllowed || !exactAllowed || !overlayAllowed)
                     ) {
-                        Column(
-                            Modifier.statusBarsPadding()
-                        ) {
-                            if (!notificationAllowed) {
-                                TextButton(
-                                    onClick = {
-                                        if (
-                                            Build.VERSION.SDK_INT >= 33
-                                        ) {
-                                            requestNotification.launch(
-                                                Manifest.permission.POST_NOTIFICATIONS
-                                            )
-                                        } else {
-                                            notificationSettings()
-                                        }
+                        AlarmPermissionModal(
+                            onAllowClick = {
+                                if (
+                                    !overlayAllowed &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                                ) {
+                                    openSettings(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:$packageName")
+                                        )
+                                    )
+                                } else if (!notificationAllowed) {
+                                    if (Build.VERSION.SDK_INT >= 33) {
+                                        requestNotification.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    } else {
+                                        notificationSettings()
                                     }
-                                ) {
-                                    Text(
-                                        "Izinkan notifikasi alarm"
-                                    )
-                                }
-
-                                TextButton(
-                                    onClick = ::notificationSettings
-                                ) {
-                                    Text(
-                                        "Pengaturan notifikasi"
-                                    )
-                                }
-                            }
-
-                            if (!exactAllowed) {
-                                TextButton(
-                                    onClick = {
-                                        if (
-                                            Build.VERSION.SDK_INT >= 31
-                                        ) {
-                                            openSettings(
-                                                Intent(
-                                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                                    Uri.parse(
-                                                        "package:$packageName"
-                                                    )
-                                                )
-                                            )
-                                        }
-                                    }
-                                ) {
-                                    Text(
-                                        "Izinkan alarm dan pengingat"
-                                    )
-                                }
-                            }
-
-                            if (!overlayAllowed) {
-                                TextButton(
-                                    onClick = {
+                                } else if (!exactAllowed) {
+                                    if (Build.VERSION.SDK_INT >= 31) {
                                         openSettings(
                                             Intent(
-                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                                                 Uri.parse("package:$packageName")
                                             )
                                         )
                                     }
-                                ) {
-                                    Text(
-                                        "Izinkan alarm fullscreen di atas aplikasi"
-                                    )
                                 }
                             }
-                        }
-                    }
-
-                    Box(
-                        Modifier.weight(1f)
-                    ) {
-                        MedTrackNavigation(
-                            pendingReminderOpen = pendingReminderOpen,
-                            onConsumeReminderOpen = ::consumeReminderOpenRequest
-                        )
-
-                        // Indikator backend, melayang di kanan atas di semua layar.
-                        StatusDot(
-                            modifier = Modifier.align(Alignment.TopEnd)
                         )
                     }
                 }

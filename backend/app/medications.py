@@ -28,6 +28,31 @@ class MedicationIn(BaseModel):
     name: str
     dosage: str | None = None
     time: str | None = None
+    # Satu obat bisa punya beberapa jam minum per hari (frequency).
+    # Setiap jam disimpan sebagai baris sendiri supaya statusnya independen.
+    times: list[str] | None = None
+
+
+TIME_PATTERN = re.compile(r"^\d{1,2}:\d{2}$")
+
+
+def _normalize_times(data: "MedicationIn") -> list[str | None]:
+    raw = data.times if data.times is not None else [data.time]
+
+    normalized: list[str | None] = []
+    for value in raw:
+        if value is None or not value.strip():
+            if None not in normalized:
+                normalized.append(None)
+            continue
+
+        clean = value.strip()
+        if not TIME_PATTERN.match(clean):
+            raise HTTPException(400, "time must look like HH:MM")
+        if clean not in normalized:
+            normalized.append(clean)
+
+    return normalized or [None]
 
 
 class LogIn(BaseModel):
@@ -126,31 +151,36 @@ def add_medication(patient_id: UUID, data: MedicationIn, me: UUID = Depends(curr
     if not name:
         raise HTTPException(400, "name is required")
 
-    # time comes in as "08:00"
-    if data.time and not re.match(r"^\d{1,2}:\d{2}$", data.time):
-        raise HTTPException(400, "time must look like HH:MM")
+    # Satu baris per jam minum agar tiap dosis punya status sendiri.
+    times = _normalize_times(data)
 
     with engine.connect() as conn:
         access = conn.execute(text(ACCESS_SQL), {"pid": patient_id, "me": me}).first()
         if not access:
             raise HTTPException(404, "patient not found")
 
-        row = conn.execute(
-            text(
-                "insert into medications (patient_id, name, dosage, time, created_by) "
-                "values (:pid, :name, :dosage, :time, :me) returning id"
-            ),
-            {
-                "pid": patient_id,
-                "name": name,
-                "dosage": data.dosage,
-                "time": data.time,
-                "me": me,
-            },
-        ).first()
+        created = []
+        for time_value in times:
+            row = conn.execute(
+                text(
+                    "insert into medications (patient_id, name, dosage, time, created_by) "
+                    "values (:pid, :name, :dosage, :time, :me) returning id"
+                ),
+                {
+                    "pid": patient_id,
+                    "name": name,
+                    "dosage": data.dosage,
+                    "time": time_value,
+                    "me": me,
+                },
+            ).first()
+            created.append(str(row[0]))
         conn.commit()
 
-    return {"id": str(row[0]), "name": name, "dosage": data.dosage, "time": data.time}
+    return [
+        {"id": row_id, "name": name, "dosage": data.dosage, "time": time_value}
+        for row_id, time_value in zip(created, times)
+    ]
 
 
 # same rule but starting from the med, not the patient
@@ -169,25 +199,78 @@ def update_medication(medication_id: UUID, data: MedicationIn, me: UUID = Depend
     if not name:
         raise HTTPException(400, "name is required")
 
-    if data.time and not re.match(r"^\d{1,2}:\d{2}$", data.time):
-        raise HTTPException(400, "time must look like HH:MM")
+    # Satu baris per jam minum agar tiap dosis punya status sendiri.
+    times = _normalize_times(data)
 
     with engine.connect() as conn:
         access = conn.execute(text(MED_ACCESS_SQL), {"mid": medication_id, "me": me}).first()
         if not access:
             raise HTTPException(404, "medication not found")
 
-        # logs stay, only the schedule itself changes
+        # Semua baris dosis untuk obat yang sama ikut diperbarui, karena
+        # frequency bisa berubah (mis. 3 jam menjadi 2 jam).
+        siblings = conn.execute(
+            text(
+                "select m.id, m.patient_id, m.name, m.dosage "
+                "from medications m where m.id = :mid"
+            ),
+            {"mid": medication_id},
+        ).first()
+
+        conn.execute(
+            text(
+                "delete from medications_logs where medication_id in ("
+                "select id from medications "
+                "where patient_id = :pid and lower(name) = lower(:name) and id <> :mid"
+                ")"
+            ),
+            {"pid": siblings[1], "name": siblings[2], "mid": medication_id},
+        )
+        conn.execute(
+            text(
+                "delete from medications "
+                "where patient_id = :pid and lower(name) = lower(:name) and id <> :mid"
+            ),
+            {"pid": siblings[1], "name": siblings[2], "mid": medication_id},
+        )
         conn.execute(
             text(
                 "update medications set name = :name, dosage = :dosage, time = :time "
                 "where id = :mid"
             ),
-            {"mid": medication_id, "name": name, "dosage": data.dosage, "time": data.time},
+            {
+                "mid": medication_id,
+                "name": name,
+                "dosage": data.dosage,
+                "time": times[0],
+            },
         )
+
+        created = []
+        for time_value in times[1:]:
+            row = conn.execute(
+                text(
+                    "insert into medications (patient_id, name, dosage, time, created_by) "
+                    "values (:pid, :name, :dosage, :time, :me) returning id"
+                ),
+                {
+                    "pid": siblings[1],
+                    "name": name,
+                    "dosage": data.dosage,
+                    "time": time_value,
+                    "me": me,
+                },
+            ).first()
+            created.append(str(row[0]))
         conn.commit()
 
-    return {"id": str(medication_id), "name": name, "dosage": data.dosage, "time": data.time}
+    return [
+        {"id": str(medication_id), "name": name, "dosage": data.dosage, "time": times[0]},
+        *(
+            {"id": row_id, "name": name, "dosage": data.dosage, "time": time_value}
+            for row_id, time_value in zip(created, times[1:])
+        ),
+    ]
 
 
 @router.delete("/medications/{medication_id}")
@@ -206,14 +289,28 @@ def delete_medication(medication_id: UUID, me: UUID = Depends(current_user)):
         if not access:
             raise HTTPException(404, "medication not found")
 
-        # logs point at the med, clear them first
-        conn.execute(
-            text("delete from medications_logs where medication_id = :mid"),
+        # Satu jadwal obat bisa terdiri dari beberapa baris (satu per jam minum),
+        # jadi hapus semua dosis dengan nama yang sama untuk pasien ini.
+        target = conn.execute(
+            text("select patient_id, name from medications where id = :mid"),
             {"mid": medication_id},
+        ).first()
+
+        conn.execute(
+            text(
+                "delete from medications_logs where medication_id in ("
+                "select id from medications "
+                "where patient_id = :pid and lower(name) = lower(:name)"
+                ")"
+            ),
+            {"pid": target[0], "name": target[1]},
         )
         conn.execute(
-            text("delete from medications where id = :mid"),
-            {"mid": medication_id},
+            text(
+                "delete from medications "
+                "where patient_id = :pid and lower(name) = lower(:name)"
+            ),
+            {"pid": target[0], "name": target[1]},
         )
         conn.commit()
 

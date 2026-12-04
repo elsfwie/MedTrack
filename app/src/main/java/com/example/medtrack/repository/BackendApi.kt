@@ -224,11 +224,12 @@ object BackendApi {
     }
 
     // Jadwal obat pasien (caregiver): tambah.
+    // times: satu baris backend per jam minum agar tiap dosis punya status sendiri.
     suspend fun createMedication(
         patientId: String,
         name: String,
         dosage: String?,
-        time: String?
+        times: List<String>
     ) = withContext(Dispatchers.IO) {
         request(
             method = "POST",
@@ -236,19 +237,24 @@ object BackendApi {
             body = buildJsonObject {
                 put("name", name)
                 dosage?.let { put("dosage", it) }
-                time?.let { put("time", it) }
+                put(
+                    "times",
+                    kotlinx.serialization.json.JsonArray(
+                        times.map { kotlinx.serialization.json.JsonPrimitive(it) }
+                    )
+                )
             }.toString(),
             authorized = true
         )
         dataVersion.value += 1
     }
 
-    // Jadwal obat: ubah.
+    // Jadwal obat: ubah. Semua jam minum dikirim sekaligus.
     suspend fun updateMedication(
         medicationId: String,
         name: String,
         dosage: String?,
-        time: String?
+        times: List<String>
     ) = withContext(Dispatchers.IO) {
         request(
             method = "PUT",
@@ -256,7 +262,12 @@ object BackendApi {
             body = buildJsonObject {
                 put("name", name)
                 dosage?.let { put("dosage", it) }
-                time?.let { put("time", it) }
+                put(
+                    "times",
+                    kotlinx.serialization.json.JsonArray(
+                        times.map { kotlinx.serialization.json.JsonPrimitive(it) }
+                    )
+                )
             }.toString(),
             authorized = true
         )

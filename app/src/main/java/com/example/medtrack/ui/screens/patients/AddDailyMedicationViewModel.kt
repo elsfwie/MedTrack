@@ -23,7 +23,7 @@ class AddDailyMedicationViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(AddDailyMedicationState())
     val state = mutableState.asStateFlow()
 
-    fun save(name: String, dose: String, time: String) {
+    fun save(name: String, dose: String, times: List<String>) {
         if (mutableState.value.saving || mutableState.value.saved) return
 
         mutableState.value = AddDailyMedicationState(saving = true)
@@ -34,7 +34,7 @@ class AddDailyMedicationViewModel @Inject constructor(
                     patientId = patientId,
                     name = name,
                     dose = dose,
-                    time = time
+                    times = times
                 )
                 mutableState.value = AddDailyMedicationState(saved = true)
             } catch (exception: CancellationException) {

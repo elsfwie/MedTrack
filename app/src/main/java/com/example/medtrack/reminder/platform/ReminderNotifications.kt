@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.medtrack.R
+import com.example.medtrack.notification.MedTrackNotificationBranding
 import com.example.medtrack.reminder.ReminderCandidate
 import com.example.medtrack.reminder.ReminderKey
 
@@ -86,7 +87,7 @@ class ReminderNotifications(
             appContext,
             CHANNEL_ID
         )
-            .setSmallIcon(R.drawable.ic_medication_notification)
+            .setSmallIcon(R.drawable.ic_medtrack_notification)
             .setContentTitle("MedTrack")
             .setContentText("Ada pengingat jadwal obat.")
             .build()
@@ -101,7 +102,8 @@ class ReminderNotifications(
             appContext,
             CHANNEL_ID
         )
-            .setSmallIcon(R.drawable.ic_medication_notification)
+            .setSmallIcon(R.drawable.ic_medtrack_notification)
+            .setLargeIcon(MedTrackNotificationBranding.largeIcon(appContext))
             .setContentTitle("Medication Schedule")
             .setContentText(detailText)
             .setStyle(

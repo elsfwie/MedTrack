@@ -46,6 +46,7 @@ import com.example.medtrack.ui.components.MedTrackHeader
 import com.example.medtrack.ui.components.PatientBottomNavigationBar
 import com.example.medtrack.ui.theme.MedTrackTheme
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -150,10 +151,26 @@ private fun PatientScheduleTimeline(
 
         else -> {
             val isToday = uiState.date == LocalDate.now()
-            val groupedSchedules = uiState.medications
+            val now = rememberScheduleClock().value
+
+            val (finishedSchedules, activeSchedules) = uiState.medications
+                .partition { schedule ->
+                    isScheduleSlotFinished(
+                        date = uiState.date,
+                        rawTime = schedule.time,
+                        status = patientMedicationStatus(schedule.status),
+                        now = now
+                    )
+                }
+
+            val activeGroups = activeSchedules
                 .groupBy { it.time.trim().ifEmpty { "--:--" } }
                 .entries
                 .sortedBy { parsePatientScheduleTime(it.key) }
+            val finishedGroups = finishedSchedules
+                .groupBy { it.time.trim().ifEmpty { "--:--" } }
+                .entries
+                .sortedByDescending { parsePatientScheduleTime(it.key) }
 
             LazyColumn(
                 modifier = modifier,
@@ -161,16 +178,39 @@ private fun PatientScheduleTimeline(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 items(
-                    items = groupedSchedules,
-                    key = { it.key }
+                    items = activeGroups,
+                    key = { "active_${it.key}" }
                 ) { (time, schedules) ->
                     PatientTimeGroupSection(
                         displayTime = formatPatientScheduleTime(time),
                         schedules = schedules,
                         isToday = isToday,
+                        date = uiState.date,
+                        now = now,
                         onChecklistClick = onChecklistClick,
                         onNotClick = onNotClick
                     )
+                }
+
+                if (finishedGroups.isNotEmpty()) {
+                    item(key = "past_divider") {
+                        DashboardEarlierTodayHeader()
+                    }
+
+                    items(
+                        items = finishedGroups,
+                        key = { "past_${it.key}" }
+                    ) { (time, schedules) ->
+                        PatientTimeGroupSection(
+                            displayTime = formatPatientScheduleTime(time),
+                            schedules = schedules,
+                            isToday = isToday,
+                            date = uiState.date,
+                            now = now,
+                            onChecklistClick = onChecklistClick,
+                            onNotClick = onNotClick
+                        )
+                    }
                 }
             }
         }
@@ -182,6 +222,8 @@ private fun PatientTimeGroupSection(
     displayTime: String,
     schedules: List<MedicationSchedule>,
     isToday: Boolean,
+    date: LocalDate,
+    now: LocalDateTime,
     onChecklistClick: (MedicationSchedule) -> Unit,
     onNotClick: (MedicationSchedule) -> Unit
 ) {
@@ -219,6 +261,12 @@ private fun PatientTimeGroupSection(
                     PatientMedicationCard(
                         schedule = schedule,
                         canMarkStatus = isToday,
+                        autoMissed = isAutoMissedSchedule(
+                            date = date,
+                            rawTime = schedule.time,
+                            status = patientMedicationStatus(schedule.status),
+                            now = now
+                        ),
                         onChecklistClick = { onChecklistClick(schedule) },
                         onNotClick = { onNotClick(schedule) }
                     )
@@ -232,12 +280,22 @@ private fun PatientTimeGroupSection(
 private fun PatientMedicationCard(
     schedule: MedicationSchedule,
     canMarkStatus: Boolean,
+    autoMissed: Boolean,
     onChecklistClick: () -> Unit,
     onNotClick: () -> Unit
 ) {
-    val status = patientMedicationStatus(schedule.status)
-    val checklistEnabled = canMarkStatus && status != MedicationIntakeStatus.TAKEN
-    val crossEnabled = canMarkStatus && status != MedicationIntakeStatus.SKIPPED
+    val rawStatus = patientMedicationStatus(schedule.status)
+    val status = if (autoMissed) MedicationIntakeStatus.SKIPPED else rawStatus
+    val selectionLocked = rawStatus != MedicationIntakeStatus.PENDING
+    val checklistEnabled =
+        canMarkStatus && !selectionLocked && rawStatus != MedicationIntakeStatus.TAKEN
+    val crossEnabled =
+        canMarkStatus && !selectionLocked && rawStatus != MedicationIntakeStatus.SKIPPED
+
+    val checklistAlpha =
+        if (status == MedicationIntakeStatus.TAKEN || checklistEnabled) 1f else 0.45f
+    val crossAlpha =
+        if (status == MedicationIntakeStatus.SKIPPED || crossEnabled) 1f else 0.45f
 
     val backgroundColor = when (status) {
         MedicationIntakeStatus.TAKEN -> PatientCardTakenBackground
@@ -308,7 +366,7 @@ private fun PatientMedicationCard(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .alpha(if (canMarkStatus) 1f else 0.45f)
+                        .alpha(checklistAlpha)
                         .clickable(
                             enabled = checklistEnabled,
                             onClick = onChecklistClick
@@ -327,7 +385,7 @@ private fun PatientMedicationCard(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .alpha(if (canMarkStatus) 1f else 0.45f)
+                        .alpha(crossAlpha)
                         .clickable(
                             enabled = crossEnabled,
                             onClick = onNotClick

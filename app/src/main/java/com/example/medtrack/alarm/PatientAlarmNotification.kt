@@ -16,6 +16,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.medtrack.MainActivity
 import com.example.medtrack.R
+import com.example.medtrack.notification.MedTrackNotificationBranding
 
 object PatientAlarmNotification {
     const val CHANNEL =
@@ -103,7 +104,8 @@ object PatientAlarmNotification {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_patient_alarm)
+            .setSmallIcon(R.drawable.ic_medtrack_notification)
+            .setLargeIcon(MedTrackNotificationBranding.largeIcon(context))
             .setContentTitle("Medication Reminder")
             .setContentText("Time to take your medicine.")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -170,7 +172,8 @@ object PatientAlarmNotification {
 
         val channelId = if (useFullScreenIntent) CHANNEL else CHANNEL_SILENT_FG
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_patient_alarm)
+            .setSmallIcon(R.drawable.ic_medtrack_notification)
+            .setLargeIcon(MedTrackNotificationBranding.largeIcon(context))
             .setContentTitle(titleText)
             .setContentText(shortText)
             .setCategory(NotificationCompat.CATEGORY_ALARM)

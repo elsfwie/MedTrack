@@ -25,3 +25,5 @@ push.bat
 # docs
 Dont Include This/
 docs/
+
+.commandcode/

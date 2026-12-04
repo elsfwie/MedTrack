@@ -693,40 +693,43 @@ private fun MedTrackGraph(
                     if (currentPatientId.isBlank()) return@LaunchedEffect
                     if (!isOnlineCaregiver) return@LaunchedEffect
                     try {
+                        // Backend menyimpan satu baris per jam minum, jadi beberapa
+                        // baris dengan nama obat sama digabung lagi menjadi satu jadwal.
                         backendMedications = BackendApi.getMedications(currentPatientId)
                             .mapNotNull { item ->
                                 val obj = item.jsonObject
                                 val medId = obj["id"]?.jsonPrimitive?.contentOrNull
                                     ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                                val medName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                                 val rawTime = obj["time"]?.jsonPrimitive?.contentOrNull
                                     ?.trim()
                                     ?.takeIf { it.isNotBlank() && it != "null" }
-                                val normalizedBackendTime = rawTime?.let {
-                                    if (it.length >= 5 && it[2] == ':') it.substring(0, 5) else it
-                                }
-                                val savedForm = intakePrefs.getString("form_id_$medId", null)
-                                    ?: intakePrefs.getString("form_${currentPatientId}_$medName", "").orEmpty()
-                                val savedIntake = intakePrefs.getString("intake_id_$medId", null)
-                                    ?: intakePrefs.getString("intake_${currentPatientId}_$medName", "").orEmpty()
-                                val savedTimesRaw = intakePrefs.getString("times_id_$medId", null)
-                                    ?: intakePrefs.getString("times_${currentPatientId}_$medName", null)
+                                BackendMedicationRow(
+                                    id = medId,
+                                    name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    dosage = obj["dosage"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    time = rawTime?.let {
+                                        if (it.length >= 5 && it[2] == ':') it.substring(0, 5) else it
+                                    }
+                                )
+                            }
+                            .groupBy { it.name.lowercase() to it.dosage }
+                            .map { (_, rows) ->
+                                val first = rows.first()
+                                val savedForm = intakePrefs.getString("form_id_${first.id}", null)
+                                    ?: intakePrefs.getString("form_${currentPatientId}_${first.name}", "").orEmpty()
+                                val savedIntake = intakePrefs.getString("intake_id_${first.id}", null)
+                                    ?: intakePrefs.getString("intake_${currentPatientId}_${first.name}", "").orEmpty()
+                                val savedTimesRaw = intakePrefs.getString("times_${currentPatientId}_${first.name}", null)
                                 val parsedSavedTimes = savedTimesRaw
                                     ?.split(",")
                                     ?.map { it.trim() }
                                     ?.filter { it.isNotEmpty() && it != "Set time" && it != "null" }
                                     ?.map { if (it.length >= 5 && it[2] == ':') it.substring(0, 5) else it }
                                     .orEmpty()
-                                val savedTimes = when {
-                                    parsedSavedTimes.isEmpty() -> listOfNotNull(normalizedBackendTime)
-                                    parsedSavedTimes.size == 1 && normalizedBackendTime != null ->
-                                        listOf(normalizedBackendTime)
-                                    normalizedBackendTime != null && parsedSavedTimes.first() != normalizedBackendTime ->
-                                        listOf(normalizedBackendTime) + parsedSavedTimes.drop(1)
-                                    else -> parsedSavedTimes
-                                }
-                                val savedDaysRaw = intakePrefs.getString("days_id_$medId", null)
-                                    ?: intakePrefs.getString("days_${currentPatientId}_$medName", null)
+                                val backendTimes = rows.mapNotNull { it.time }.distinct().sorted()
+                                val reminderTimes = backendTimes.ifEmpty { parsedSavedTimes }
+                                val savedDaysRaw = intakePrefs.getString("days_id_${first.id}", null)
+                                    ?: intakePrefs.getString("days_${currentPatientId}_${first.name}", null)
                                 val savedDays = savedDaysRaw
                                     ?.split(",")
                                     ?.mapNotNull { it.trim().toIntOrNull() }
@@ -735,13 +738,13 @@ private fun MedTrackGraph(
                                     ?: (0..6).toSet()
 
                                 PatientScheduleItem(
-                                    id = medId,
-                                    medicineName = medName,
-                                    dosage = obj["dosage"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    id = first.id,
+                                    medicineName = first.name,
+                                    dosage = first.dosage,
                                     dosageForm = savedForm,
                                     intakeTiming = savedIntake,
                                     selectedDays = savedDays,
-                                    reminderTimes = savedTimes
+                                    reminderTimes = reminderTimes
                                 )
                             }
                         backendMedicationsLoaded = true
@@ -800,9 +803,8 @@ private fun MedTrackGraph(
                                 .map { it.trim() }
                                 .filter { it != "Set time" && it.isNotBlank() }
                                 .map { if (it.length >= 5 && it[2] == ':') it.substring(0, 5) else it }
-                            val firstTime = validTimes.firstOrNull()
 
-                            if (firstTime.isNullOrBlank()) {
+                            if (validTimes.isEmpty()) {
                                 Toast.makeText(context, "Please set a reminder time.", Toast.LENGTH_SHORT).show()
                                 return@AddScheduleScreen
                             }
@@ -815,7 +817,7 @@ private fun MedTrackGraph(
                                             medicationId = updated.id,
                                             name = updated.medicineName,
                                             dosage = updated.dosage,
-                                            time = firstTime
+                                            times = validTimes
                                         )
                                         // Sinkronkan juga salinan lokal bila ada
                                         val matchingLocal = localSchedules.firstOrNull { local ->
@@ -1036,7 +1038,6 @@ private fun MedTrackGraph(
                     onSaveSchedule = { schedule ->
                         val validTimes = schedule.reminderTimes
                             .filter { it != "Set time" && it.isNotBlank() }
-                        val firstTime = validTimes.firstOrNull().orEmpty()
 
                         if (patientId.isNotBlank()) {
                             context.getSharedPreferences("schedule_intake_timing", android.content.Context.MODE_PRIVATE)
@@ -1080,7 +1081,7 @@ private fun MedTrackGraph(
                                 model.save(
                                     schedule.medicineName,
                                     schedule.dosage,
-                                    firstTime
+                                    validTimes
                                 )
                             } else {
                                 Toast.makeText(context, "Schedule saved", Toast.LENGTH_SHORT).show()
@@ -1310,7 +1311,9 @@ private fun MedTrackGraph(
             }
         }
     }
-    if (user != null && !notificationsAllowed) {
+    // Caregiver: izin notifikasi biasa.
+    // Pasien ditangani di MainActivity lewat AlarmPermissionModal.
+    if (user != null && user.role != UserRole.PATIENT && !notificationsAllowed) {
         NotificationPermissionModal(
             onAllowClick = {
                 openAppNotificationSettings(context)
@@ -1318,6 +1321,13 @@ private fun MedTrackGraph(
         )
     }
 }
+
+private data class BackendMedicationRow(
+    val id: String,
+    val name: String,
+    val dosage: String,
+    val time: String?
+)
 
 private fun NavHostController.openTab(
     route: String,

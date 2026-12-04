@@ -3,8 +3,11 @@ package com.example.medtrack.ui.screens.patients
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -94,6 +97,9 @@ fun EditPatientProfileScreen(
             emergencyContactName.isNotBlank() && validPhone
 
     Scaffold(
+        // Keyboard responsif: seluruh form (termasuk tombol Save) naik
+        // di atas keyboard, jadi field bawah tidak lagi tertutup.
+        modifier = Modifier.imePadding(),
         topBar = {
             Header(
                 title = "Edit Patient Profile",
@@ -343,11 +349,24 @@ private fun CompactPatientTextField(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val colors = patientFieldColors()
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+
+    // Saat field difokuskan dan keyboard terbuka, geser form supaya field
+    // ini tetap terlihat (tidak tertutup keyboard).
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { interaction ->
+            if (interaction is FocusInteraction.Focus) {
+                bringIntoViewRequester.bringIntoView()
+            }
+        }
+    }
 
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.height(fieldHeight),
+        modifier = modifier
+            .height(fieldHeight)
+            .bringIntoViewRequester(bringIntoViewRequester),
         readOnly = readOnly,
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,

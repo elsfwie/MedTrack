@@ -8,12 +8,15 @@ class ManagedMedicationRepository @Inject constructor(){
         patientId: String,
         name: String,
         dose: String,
-        time: String
+        times: List<String>
     ) {
         val cleanPatientId = patientId.trim()
         val cleanName = name.trim()
         val cleanDose = dose.trim()
-        val cleanTime = time.trim()
+        val cleanTimes = times
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
 
         require(cleanPatientId.isNotEmpty()) {
             "Pilih pasien terlebih dahulu."
@@ -27,7 +30,11 @@ class ManagedMedicationRepository @Inject constructor(){
             "Dosis wajib diisi."
         }
 
-        require(TIME_PATTERN.matches(cleanTime)) {
+        require(cleanTimes.isNotEmpty()) {
+            "Atur minimal satu jam pengingat."
+        }
+
+        require(cleanTimes.all { TIME_PATTERN.matches(it) }) {
             "Masukkan jam dengan format HH:mm, misalnya 08:30."
         }
 
@@ -39,7 +46,7 @@ class ManagedMedicationRepository @Inject constructor(){
             patientId = cleanPatientId,
             name = cleanName,
             dosage = cleanDose,
-            time = cleanTime
+            times = cleanTimes
         )
     }
 

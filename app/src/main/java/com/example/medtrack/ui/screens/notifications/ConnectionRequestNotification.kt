@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.medtrack.MainActivity
 import com.example.medtrack.R
+import com.example.medtrack.notification.MedTrackNotificationBranding
 
 object ConnectionRequestNotification {
 
@@ -111,7 +112,8 @@ object ConnectionRequestNotification {
         )
 
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_medication_notification)
+            .setSmallIcon(R.drawable.ic_medtrack_notification)
+            .setLargeIcon(MedTrackNotificationBranding.largeIcon(appContext))
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))

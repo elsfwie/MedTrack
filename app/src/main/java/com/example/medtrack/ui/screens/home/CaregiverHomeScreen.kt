@@ -45,6 +45,7 @@ import com.example.medtrack.ui.components.MedTrackCalendar
 import com.example.medtrack.ui.components.MedTrackHeader
 import com.example.medtrack.ui.theme.MedTrackTheme
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -147,8 +148,27 @@ private fun CaregiverScheduleTimeline(
         }
 
         else -> {
-            val groupedSchedules =
-                uiState.caregiverSchedules.groupBy { it.time }.entries.toList()
+            val now = rememberScheduleClock().value
+            val canMarkStatus = uiState.date == LocalDate.now()
+
+            val (finishedSchedules, activeSchedules) = uiState.caregiverSchedules
+                .partition { item ->
+                    isScheduleSlotFinished(
+                        date = uiState.date,
+                        rawTime = item.time,
+                        status = item.status,
+                        now = now
+                    )
+                }
+
+            val activeGroups = activeSchedules
+                .groupBy { it.time }
+                .entries
+                .sortedBy { parseScheduleTime(it.key) ?: LocalTime.MAX }
+            val finishedGroups = finishedSchedules
+                .groupBy { it.time }
+                .entries
+                .sortedByDescending { parseScheduleTime(it.key) ?: LocalTime.MIN }
 
             LazyColumn(
                 modifier = modifier,
@@ -156,16 +176,39 @@ private fun CaregiverScheduleTimeline(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 items(
-                    items = groupedSchedules,
-                    key = { it.key }
+                    items = activeGroups,
+                    key = { "active_${it.key}" }
                 ) { (time, itemsAtTime) ->
                     TimeGroupSection(
                         displayTime = formatScheduleTime(time),
                         schedules = itemsAtTime,
-                        canMarkStatus = uiState.date == LocalDate.now(),
+                        canMarkStatus = canMarkStatus,
+                        date = uiState.date,
+                        now = now,
                         onChecklistClick = onChecklistClick,
                         onNotClick = onNotClick
                     )
+                }
+
+                if (finishedGroups.isNotEmpty()) {
+                    item(key = "past_divider") {
+                        DashboardEarlierTodayHeader()
+                    }
+
+                    items(
+                        items = finishedGroups,
+                        key = { "past_${it.key}" }
+                    ) { (time, itemsAtTime) ->
+                        TimeGroupSection(
+                            displayTime = formatScheduleTime(time),
+                            schedules = itemsAtTime,
+                            canMarkStatus = canMarkStatus,
+                            date = uiState.date,
+                            now = now,
+                            onChecklistClick = onChecklistClick,
+                            onNotClick = onNotClick
+                        )
+                    }
                 }
             }
         }
@@ -177,6 +220,8 @@ private fun TimeGroupSection(
     displayTime: String,
     schedules: List<CaregiverScheduleItem>,
     canMarkStatus: Boolean,
+    date: LocalDate,
+    now: LocalDateTime,
     onChecklistClick: (CaregiverScheduleItem) -> Unit,
     onNotClick: (CaregiverScheduleItem) -> Unit
 ) {
@@ -214,6 +259,12 @@ private fun TimeGroupSection(
                     CaregiverScheduleCard(
                         item = item,
                         canMarkStatus = canMarkStatus,
+                        autoMissed = isAutoMissedSchedule(
+                            date = date,
+                            rawTime = item.time,
+                            status = item.status,
+                            now = now
+                        ),
                         onChecklistClick = { onChecklistClick(item) },
                         onNotClick = { onNotClick(item) }
                     )
@@ -227,19 +278,38 @@ private fun TimeGroupSection(
 private fun CaregiverScheduleCard(
     item: CaregiverScheduleItem,
     canMarkStatus: Boolean,
+    autoMissed: Boolean,
     onChecklistClick: () -> Unit,
     onNotClick: () -> Unit
 ) {
-    val backgroundColor = when (item.status) {
-        MedicationIntakeStatus.TAKEN -> CardTakenBackground
-        MedicationIntakeStatus.SKIPPED -> CardSkippedBackground
-        MedicationIntakeStatus.PENDING -> CardPendingBackground
+    val backgroundColor = when {
+        item.status == MedicationIntakeStatus.TAKEN -> CardTakenBackground
+        item.status == MedicationIntakeStatus.SKIPPED -> CardSkippedBackground
+        autoMissed -> CardSkippedBackground
+        else -> CardPendingBackground
     }
+
+    val displayStatus = if (autoMissed) {
+        MedicationIntakeStatus.SKIPPED
+    } else {
+        item.status
+    }
+
+    val selectionLocked = item.status != MedicationIntakeStatus.PENDING
+    val checklistEnabled =
+        canMarkStatus && !selectionLocked && item.status != MedicationIntakeStatus.TAKEN
+    val crossEnabled =
+        canMarkStatus && !selectionLocked && item.status != MedicationIntakeStatus.SKIPPED
+
+    val checklistAlpha =
+        if (displayStatus == MedicationIntakeStatus.TAKEN || checklistEnabled) 1f else 0.45f
+    val crossAlpha =
+        if (displayStatus == MedicationIntakeStatus.SKIPPED || crossEnabled) 1f else 0.45f
 
     val subtitleText = buildString {
         append(item.medicineName)
         if (item.dose.isNotBlank()) {
-            append(" ")
+            append(" • ")
             append(item.dose)
         }
     }.trim()
@@ -289,7 +359,7 @@ private fun CaregiverScheduleCard(
             ) {
                 Image(
                     painter = painterResource(
-                        id = if (item.status == MedicationIntakeStatus.TAKEN) {
+                        id = if (displayStatus == MedicationIntakeStatus.TAKEN) {
                             R.drawable.checklist_filled
                         } else {
                             R.drawable.checklist
@@ -299,17 +369,16 @@ private fun CaregiverScheduleCard(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .alpha(if (canMarkStatus) 1f else 0.45f)
+                        .alpha(checklistAlpha)
                         .clickable(
-                            enabled = canMarkStatus &&
-                                    item.status != MedicationIntakeStatus.TAKEN,
+                            enabled = checklistEnabled,
                             onClick = onChecklistClick
                         )
                 )
 
                 Image(
                     painter = painterResource(
-                        id = if (item.status == MedicationIntakeStatus.SKIPPED) {
+                        id = if (displayStatus == MedicationIntakeStatus.SKIPPED) {
                             R.drawable.not_filled
                         } else {
                             R.drawable.not
@@ -319,10 +388,9 @@ private fun CaregiverScheduleCard(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .alpha(if (canMarkStatus) 1f else 0.45f)
+                        .alpha(crossAlpha)
                         .clickable(
-                            enabled = canMarkStatus &&
-                                    item.status != MedicationIntakeStatus.SKIPPED,
+                            enabled = crossEnabled,
                             onClick = onNotClick
                         )
                 )
